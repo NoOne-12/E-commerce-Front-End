@@ -17,3 +17,23 @@
 - `npm run typecheck` — Run TypeScript type checks for both apps
 - `npm run lint` — Run ESLint for both apps
 - `npm run build` — Build both frontend and backend for production
+
+---
+
+## Original Static Prototype (`Simple E-Commerce Frontend`)
+
+This repository originated as a **basic e-commerce front-end** built with **HTML and CSS**, demonstrating a static layout for an online store including navigation, product sections, recommendations, categories, and a footer.
+
+### Static Prototype Structure
+- `index.html` — Main homepage
+- `shop.html` — Shop catalog page
+- `styles.css`, `style2.css` — Stylesheets for layout and design
+- `img/` — Image assets (`icons/`, `products/`, `u/`)
+
+### Features
+- **Header & Navigation:** Fixed header with location, language, customer support info, logo, menu, and profile icons.
+- **Main Sections:** Accessories showcase, Recommendations, Categories grid, Last Viewed & Top Sellers, and Choose Style highlights.
+- **Footer:** Newsletter subscription form, company info, customer care links, social media links, and copyright.
+
+### License
+This project is for **learning and demonstration purposes**. Feel free to use and modify it for your own practice.
