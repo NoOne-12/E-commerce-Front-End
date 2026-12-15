@@ -1,0 +1,20 @@
+{
+  "name": "ecommerce-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Full-stack e-commerce platform monorepo (Phase 2 foundation)",
+  "scripts": {
+    "install:all": "npm --prefix client install && npm --prefix server install",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "build:client": "npm --prefix client run build",
+    "build:server": "npm --prefix server run build",
+    "build": "npm run build:client && npm run build:server",
+    "typecheck:client": "npm --prefix client run typecheck",
+    "typecheck:server": "npm --prefix server run typecheck",
+    "typecheck": "npm run typecheck:client && npm run typecheck:server",
+    "lint:client": "npm --prefix client run lint",
+    "lint:server": "npm --prefix server run lint",
+    "lint": "npm run lint:client && npm run lint:server"
+  }
+}
