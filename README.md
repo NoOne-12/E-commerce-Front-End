@@ -1,76 +1,39 @@
-# Simple E-Commerce Frontend
+# E-Commerce Platform (Modernization Monorepo)
 
-This project is a **basic e-commerce front-end** built with **HTML and CSS**.  
-It demonstrates a static layout for an online store, including navigation, product sections, recommendations, categories, and a footer.
+> **Phase 2 Foundation:** Minimal `client/` (React + TypeScript + Vite + Tailwind CSS) and `server/` (Node.js + Express + TypeScript + Prisma + PostgreSQL) setup. Original static prototype files (`index.html`, `shop.html`, `styles.css`, `style2.css`, `script.js`, `img/`) are preserved untouched at the repository root.
 
----
+## Prerequisites
+- Node.js >= 20 (verified on `v26.14.0`)
+- PostgreSQL 18 (local service or via `docker-compose.yml`)
 
-## 📂 Project Structure
+## Environment Setup
+1. Copy `server/.env.example` to `server/.env` and set `DATABASE_URL` to your PostgreSQL instance.
+2. Copy `client/.env.example` to `client/.env`.
 
-.
-├── index.html              # Main homepage
-├── styles.css              # Stylesheet for layout and design
-├── img/             # Image assets (icons, products, user avatars)
-
-
-## ✨ Features
-
-- **Header & Navigation**
-  - Fixed header with location, language, and customer support info.
-  - Navigation bar with logo, menu, and profile icons.
-
-- **Main Sections**
-  - **Accessories Section**: Highlighted product with description and "Shop Now" button.
-  - **Recommendations**: Suggested categories and user recommendations.
-  - **Categories Grid**: Shop by category (Beauty, Computers, Video Games, Toys).
-  - **Last Viewed & Top Sellers**: Product cards with ratings, stock info, and prices.
-  - **Choose Style**: Fashion suggestions for men and women.
-
-- **Footer**
-  - Newsletter subscription form.
-  - Company info, customer care links, and social media links.
-  - Footer logo and copyright.
+## Developer Commands (from repository root)
+- `npm run install:all` — Install dependencies for `client/` and `server/`
+- `npm run dev:client` — Start Vite frontend dev server (default `http://localhost:5173`)
+- `npm run dev:server` — Start Express backend dev server (default `http://localhost:4000`)
+- `npm run typecheck` — Run TypeScript type checks for both apps
+- `npm run lint` — Run ESLint for both apps
+- `npm run build` — Build both frontend and backend for production
 
 ---
 
-## 🛠️ Technologies Used
+## Original Static Prototype (`Simple E-Commerce Frontend`)
 
-- **HTML5** for structure and semantic layout.
-- **CSS3** for styling, grid, and flexbox layouts.
-- **Static assets** (PNG images for icons and products).
+This repository originated as a **basic e-commerce front-end** built with **HTML and CSS**, demonstrating a static layout for an online store including navigation, product sections, recommendations, categories, and a footer.
 
----
+### Static Prototype Structure
+- `index.html` — Main homepage
+- `shop.html` — Shop catalog page
+- `styles.css`, `style2.css` — Stylesheets for layout and design
+- `img/` — Image assets (`icons/`, `products/`, `u/`)
 
-## 🚀 How to Run
+### Features
+- **Header & Navigation:** Fixed header with location, language, customer support info, logo, menu, and profile icons.
+- **Main Sections:** Accessories showcase, Recommendations, Categories grid, Last Viewed & Top Sellers, and Choose Style highlights.
+- **Footer:** Newsletter subscription form, company info, customer care links, social media links, and copyright.
 
-1. Clone or download this repository.
-2. Open `index.html` in any modern web browser.
-3. Ensure the `img/` folder is in the same directory so images load correctly.
-
----
-
-## 📌 Notes
-
-- This is a **static front-end demo** — no backend or JavaScript functionality is included.
-- The design is desktop-first. Basic responsiveness is partially included in `styles.css` using media queries.
-- Image paths assume an `img/` folder with subfolders (`icons/`, `products/`, `u/`).
-
----
-
-## 📷 Preview
-
-Homepage sections include:
-- Accessories showcase
-- Recommendations
-- Categories grid
-- Last viewed products
-- Top sellers
-- Fashion highlights
-- Footer with links and subscription
-
----
-
-## 📄 License
-
-This project is for **learning and demonstration purposes**.  
-Feel free to use and modify it for your own practice.
+### License
+This project is for **learning and demonstration purposes**. Feel free to use and modify it for your own practice.
