@@ -66,6 +66,30 @@ describe('Access token utilities (jose HS256)', () => {
     assert.equal(verified.exp - verified.iat, 900);
   });
 
+  it('computes iat and exp from a single timestamp across second boundaries', async () => {
+    const originalDateNow = Date.now;
+    const baseSec = Math.floor(originalDateNow() / 1000);
+    let calls = 0;
+    Date.now = () => {
+      calls += 1;
+      // First call at .999s, any subsequent call crosses into next second
+      return calls === 1 ? baseSec * 1000 + 999 : (baseSec + 1) * 1000 + 5;
+    };
+
+    try {
+      const jwt = await signAccessToken(
+        { userId: randomUUID(), role: 'CUSTOMER', tokenVersion: 1 },
+        config,
+      );
+      const verified = await verifyAccessToken(jwt, config);
+      assert.equal(verified.iat, baseSec);
+      assert.equal(verified.exp, baseSec + 900);
+      assert.equal(verified.exp - verified.iat, 900);
+    } finally {
+      Date.now = originalDateNow;
+    }
+  });
+
   it('rejects wrong secret, wrong issuer/audience, and missing tv claim', async () => {
     const jwt = await signAccessToken(
       { userId: randomUUID(), role: 'ADMIN', tokenVersion: 1 },
