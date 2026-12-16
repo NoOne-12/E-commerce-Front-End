@@ -14,6 +14,9 @@ describe('Environment configuration', () => {
     LOG_LEVEL: 'info',
     CORS_ORIGINS: 'http://localhost:5173',
     DATABASE_URL: 'postgresql://user:pass@localhost:5432/ecommerce_test?schema=public',
+    JWT_ACCESS_SECRET: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    CSRF_SECRET: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    REFRESH_RECOVERY_KEY: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
   };
 
   it('parses valid development/test/production configuration', () => {
@@ -65,6 +68,53 @@ describe('Environment configuration', () => {
     assert.throws(() => parseEnv({ ...validBase, PORT: '70000' }), /PORT/);
     assert.throws(() => parseEnv({ ...validBase, LOG_LEVEL: 'verbose' }), /LOG_LEVEL/);
     assert.throws(() => parseEnv({ ...validBase, JSON_BODY_LIMIT: '10gig' }), /JSON_BODY_LIMIT/);
+  });
+
+  it('validates auth secret lengths, distinctness, and SameSite=None + Secure=false rejection', () => {
+    assert.throws(
+      () => parseEnv({ ...validBase, JWT_ACCESS_SECRET: 'too-short' }),
+      /JWT_ACCESS_SECRET/,
+    );
+    assert.throws(
+      () => parseEnv({ ...validBase, CSRF_SECRET: 'too-short' }),
+      /CSRF_SECRET/,
+    );
+    assert.throws(
+      () => parseEnv({ ...validBase, REFRESH_RECOVERY_KEY: 'not-32-bytes' }),
+      /REFRESH_RECOVERY_KEY/,
+    );
+    assert.throws(
+      () =>
+        parseEnv({
+          ...validBase,
+          CSRF_SECRET: validBase.JWT_ACCESS_SECRET,
+        }),
+      /distinct/,
+    );
+    assert.throws(
+      () =>
+        parseEnv({
+          ...validBase,
+          REFRESH_RECOVERY_PREVIOUS_KEY: validBase.REFRESH_RECOVERY_KEY,
+        }),
+      /distinct/,
+    );
+    assert.throws(
+      () =>
+        parseEnv({
+          ...validBase,
+          COOKIE_SAME_SITE: 'none',
+          COOKIE_SECURE: 'false',
+        }),
+      /COOKIE_SECURE/,
+    );
+    const crossSite = parseEnv({
+      ...validBase,
+      COOKIE_SAME_SITE: 'none',
+      COOKIE_SECURE: 'true',
+    });
+    assert.equal(crossSite.COOKIE_SAME_SITE, 'none');
+    assert.equal(crossSite.COOKIE_SECURE, true);
   });
 });
 
