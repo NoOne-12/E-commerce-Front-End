@@ -9,21 +9,26 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx --test tests/**/*.test.ts",
+    "test": "tsx --test --import ./tests/setup-env.ts tests/**/*.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
+    "argon2": "^0.45.3",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.0.0",
+    "jose": "^6.3.1",
     "morgan": "^1.10.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
+    "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/morgan": "^1.9.9",
