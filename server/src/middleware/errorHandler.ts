@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { isProduction } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { isDatabaseUnavailableError } from '../config/prisma.js';
 
 export class AppError extends Error {
   public readonly statusCode: number;
@@ -90,6 +91,17 @@ export function createErrorHandler(prodMode = isProduction) {
       return;
     }
 
+    if (isDatabaseUnavailableError(err)) {
+      logger.error('Database infrastructure error', {
+        requestId: req.requestId,
+        method: req.method,
+        path: req.path,
+        error: err,
+      });
+      sendErrorResponse(res, 503, 'DATABASE_UNAVAILABLE', 'Database service unavailable', req.requestId);
+      return;
+    }
+
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       if (err.code === 'P2002') {
         sendErrorResponse(res, 409, 'CONFLICT', 'Resource already exists', req.requestId);
@@ -103,20 +115,6 @@ export function createErrorHandler(prodMode = isProduction) {
         sendErrorResponse(res, 400, 'REFERENCE_VIOLATION', 'Invalid resource reference', req.requestId);
         return;
       }
-    }
-
-    if (
-      err instanceof Prisma.PrismaClientInitializationError ||
-      err instanceof Prisma.PrismaClientRustPanicError
-    ) {
-      logger.error('Database infrastructure error', {
-        requestId: req.requestId,
-        method: req.method,
-        path: req.path,
-        error: err,
-      });
-      sendErrorResponse(res, 503, 'DATABASE_UNAVAILABLE', 'Database service unavailable', req.requestId);
-      return;
     }
 
     logger.error('Unhandled server error', {
