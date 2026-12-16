@@ -6,3 +6,510 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  AUTHORIZED
+  PAID
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CHAPA
+  COD
+}
+
+enum PaymentProvider {
+  CHAPA
+  COD
+}
+
+enum RefundOperationStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum InventoryMovementType {
+  RESTOCK
+  RESERVE
+  RELEASE
+  DEDUCT
+  ADJUSTMENT
+  RETURN
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+// ============================================================================
+// Identity & Access
+// ============================================================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name")
+  phone        String?
+  role         UserRole   @default(CUSTOMER)
+  status       UserStatus @default(ACTIVE)
+  tokenVersion Int        @default(1) @map("token_version")
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  refreshTokens            RefreshToken[]
+  cart                     Cart?
+  orders                   Order[]              @relation("UserOrders")
+  codCollectedOrders       Order[]              @relation("CodCollectedBy")
+  orderStatusChanges       OrderStatusHistory[]
+  initiatedRefunds         RefundOperation[]    @relation("RefundInitiatedBy")
+  confirmedRefunds         RefundOperation[]    @relation("RefundConfirmedBy")
+  inventoryMovements       InventoryMovement[]
+  idempotencyRecords       IdempotencyRecord[]
+  adminAuditLogs           AdminAuditLog[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model RefreshToken {
+  id                        String    @id @default(uuid()) @db.Uuid
+  userId                    String    @map("user_id") @db.Uuid
+  tokenHash                 String    @unique @map("token_hash")
+  familyId                  String    @map("family_id") @db.Uuid
+  tokenVersion              Int       @map("token_version")
+  replacedByTokenId         String?   @unique @map("replaced_by_token_id") @db.Uuid
+  encryptedReplacementToken String?   @map("encrypted_replacement_token")
+  gracePeriodExpiresAt      DateTime? @map("grace_period_expires_at")
+  revokedAt                 DateTime? @map("revoked_at")
+  revokedReason             String?   @map("revoked_reason")
+  expiresAt                 DateTime  @map("expires_at")
+  userAgent                 String?   @map("user_agent")
+  ipAddress                 String?   @map("ip_address")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedByToken RefreshToken? @relation("RefreshTokenReplacement", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
+  replacesToken   RefreshToken? @relation("RefreshTokenReplacement")
+
+  @@index([userId, familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ============================================================================
+// Catalog
+// ============================================================================
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?
+  parentId    String?  @map("parent_id") @db.Uuid
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Product {
+  id                  String   @id @default(uuid()) @db.Uuid
+  categoryId          String   @map("category_id") @db.Uuid
+  name                String
+  slug                String   @unique
+  subtitle            String?
+  description         String?
+  brand               String?
+  isActive            Boolean  @default(true) @map("is_active")
+  isFeatured          Boolean  @default(false) @map("is_featured")
+  soldCount           Int      @default(0) @map("sold_count")
+  basePriceMinor      BigInt   @map("base_price_minor")
+  compareAtPriceMinor BigInt?  @map("compare_at_price_minor")
+  currencyCode        String   @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent    Int      @default(2) @map("currency_exponent")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  category   Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants   ProductVariant[]
+  images     ProductImage[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([categoryId, isActive])
+  @@index([isFeatured, isActive])
+  @@map("products")
+}
+
+model ProductVariant {
+  id                  String   @id @default(uuid()) @db.Uuid
+  productId           String   @map("product_id") @db.Uuid
+  sku                 String   @unique
+  title               String
+  attributes          Json?
+  priceMinor          BigInt   @map("price_minor")
+  compareAtPriceMinor BigInt?  @map("compare_at_price_minor")
+  currencyCode        String   @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent    Int      @default(2) @map("currency_exponent")
+  stockQuantity       Int      @default(0) @map("stock_quantity")
+  reservedQuantity    Int      @default(0) @map("reserved_quantity")
+  isDefault           Boolean  @default(false) @map("is_default")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  images             ProductImage[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@index([productId, isActive])
+  @@map("product_variants")
+}
+
+model ProductImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  variantId String?  @map("variant_id") @db.Uuid
+  url       String
+  altText   String?  @map("alt_text")
+  sortOrder Int      @default(0) @map("sort_order")
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([productId, sortOrder])
+  @@index([variantId])
+  @@map("product_images")
+}
+
+// ============================================================================
+// Shopping
+// ============================================================================
+
+model Cart {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String?   @unique @map("user_id") @db.Uuid
+  guestToken       String?   @unique @map("guest_token")
+  currencyCode     String    @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent Int       @default(2) @map("currency_exponent")
+  expiresAt        DateTime? @map("expires_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@index([expiresAt])
+  @@map("carts")
+}
+
+model CartItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  cartId           String   @map("cart_id") @db.Uuid
+  productId        String   @map("product_id") @db.Uuid
+  variantId        String?  @map("variant_id") @db.Uuid
+  quantity         Int
+  unitPriceMinor   BigInt   @map("unit_price_minor")
+  currencyCode     String   @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent Int      @default(2) @map("currency_exponent")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  cart    Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([cartId])
+  @@index([productId])
+  @@index([variantId])
+  @@map("cart_items")
+}
+
+// ============================================================================
+// Orders & Payments
+// ============================================================================
+
+model Order {
+  id                       String        @id @default(uuid()) @db.Uuid
+  orderNumber              String        @unique @map("order_number")
+  userId                   String        @map("user_id") @db.Uuid
+  idempotencyKey           String        @map("idempotency_key")
+  orderStatus              OrderStatus   @default(PENDING_PAYMENT) @map("order_status")
+  paymentStatus            PaymentStatus @default(UNPAID) @map("payment_status")
+  paymentMethod            PaymentMethod @map("payment_method")
+  subtotalMinor            BigInt        @map("subtotal_minor")
+  shippingFeeMinor         BigInt        @default(0) @map("shipping_fee_minor")
+  discountMinor            BigInt        @default(0) @map("discount_minor")
+  taxMinor                 BigInt        @default(0) @map("tax_minor")
+  totalMinor               BigInt        @map("total_minor")
+  currencyCode             String        @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent         Int           @default(2) @map("currency_exponent")
+  shippingRecipientName    String        @map("shipping_recipient_name")
+  shippingPhone            String        @map("shipping_phone")
+  shippingCountry          String        @map("shipping_country")
+  shippingRegion           String?       @map("shipping_region")
+  shippingCity             String        @map("shipping_city")
+  shippingAddressLine1     String        @map("shipping_address_line1")
+  shippingAddressLine2     String?       @map("shipping_address_line2")
+  shippingPostalCode       String?       @map("shipping_postal_code")
+  shippingNotes            String?       @map("shipping_notes")
+  codCollectedAt           DateTime?     @map("cod_collected_at")
+  codCollectedById         String?       @map("cod_collected_by_id") @db.Uuid
+  codCollectionReference   String?       @map("cod_collection_reference")
+  soldCountApplied         Boolean       @default(false) @map("sold_count_applied")
+  soldCountReversed        Boolean       @default(false) @map("sold_count_reversed")
+  placedAt                 DateTime      @default(now()) @map("placed_at")
+  cancelledAt              DateTime?     @map("cancelled_at")
+  createdAt                DateTime      @default(now()) @map("created_at")
+  updatedAt                DateTime      @updatedAt @map("updated_at")
+
+  user               User                 @relation("UserOrders", fields: [userId], references: [id], onDelete: Restrict)
+  codCollectedBy     User?                @relation("CodCollectedBy", fields: [codCollectedById], references: [id], onDelete: SetNull)
+  items              OrderItem[]
+  payments           Payment[]
+  statusHistory      OrderStatusHistory[]
+  refundOperations   RefundOperation[]
+  inventoryMovements InventoryMovement[]
+  idempotencyRecord  IdempotencyRecord?
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([orderStatus, paymentStatus])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                   String   @id @default(uuid()) @db.Uuid
+  orderId              String   @map("order_id") @db.Uuid
+  productId            String   @map("product_id") @db.Uuid
+  variantId            String?  @map("variant_id") @db.Uuid
+  productNameSnapshot  String   @map("product_name_snapshot")
+  variantTitleSnapshot String?  @map("variant_title_snapshot")
+  skuSnapshot          String?  @map("sku_snapshot")
+  imageUrlSnapshot     String?  @map("image_url_snapshot")
+  quantity             Int
+  unitPriceMinor       BigInt   @map("unit_price_minor")
+  lineTotalMinor       BigInt   @map("line_total_minor")
+  currencyCode         String   @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent     Int      @default(2) @map("currency_exponent")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([variantId])
+  @@map("order_items")
+}
+
+model Payment {
+  id                    String          @id @default(uuid()) @db.Uuid
+  orderId               String          @map("order_id") @db.Uuid
+  provider              PaymentProvider
+  status                PaymentStatus   @default(PENDING)
+  amountMinor           BigInt          @map("amount_minor")
+  currencyCode          String          @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent      Int             @default(2) @map("currency_exponent")
+  providerReference     String?         @unique @map("provider_reference")
+  providerTransactionId String?         @map("provider_transaction_id")
+  checkoutUrl           String?         @map("checkout_url")
+  rawResponse           Json?           @map("raw_response")
+  paidAt                DateTime?       @map("paid_at")
+  failedAt              DateTime?       @map("failed_at")
+  failureReason         String?         @map("failure_reason")
+  createdAt             DateTime        @default(now()) @map("created_at")
+  updatedAt             DateTime        @updatedAt @map("updated_at")
+
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refundOperations RefundOperation[]
+
+  @@index([orderId, status])
+  @@map("payments")
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @map("order_id") @db.Uuid
+  fromStatus  OrderStatus? @map("from_status")
+  toStatus    OrderStatus  @map("to_status")
+  changedById String?      @map("changed_by_id") @db.Uuid
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model RefundOperation {
+  id                String                @id @default(uuid()) @db.Uuid
+  orderId           String                @map("order_id") @db.Uuid
+  paymentId         String?               @map("payment_id") @db.Uuid
+  idempotencyKey    String                @unique @map("idempotency_key")
+  status            RefundOperationStatus @default(PENDING)
+  amountMinor       BigInt                @map("amount_minor")
+  currencyCode      String                @default("USD") @map("currency_code") @db.Char(3)
+  currencyExponent  Int                   @default(2) @map("currency_exponent")
+  providerReference String?               @unique @map("provider_reference")
+  reason            String?
+  failureReason     String?               @map("failure_reason")
+  initiatedById     String                @map("initiated_by_id") @db.Uuid
+  confirmedById     String?               @map("confirmed_by_id") @db.Uuid
+  initiatedAt       DateTime              @default(now()) @map("initiated_at")
+  confirmedAt       DateTime?             @map("confirmed_at")
+  completedAt       DateTime?             @map("completed_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment     Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  initiatedBy User     @relation("RefundInitiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict)
+  confirmedBy User?    @relation("RefundConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+  @@map("refund_operations")
+}
+
+// ============================================================================
+// Inventory
+// ============================================================================
+
+model InventoryMovement {
+  id            String                @id @default(uuid()) @db.Uuid
+  variantId     String                @map("variant_id") @db.Uuid
+  orderId       String?               @map("order_id") @db.Uuid
+  performedById String?               @map("performed_by_id") @db.Uuid
+  movementType  InventoryMovementType @map("movement_type")
+  quantityDelta Int                   @map("quantity_delta")
+  balanceAfter  Int                   @map("balance_after")
+  reason        String?
+  referenceKey  String?               @unique @map("reference_key")
+  createdAt     DateTime              @default(now()) @map("created_at")
+
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  order       Order?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  performedBy User?          @relation(fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([variantId, createdAt])
+  @@index([orderId])
+  @@map("inventory_movements")
+}
+
+// ============================================================================
+// Reliability & Auditing
+// ============================================================================
+
+model IdempotencyRecord {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  scope              String
+  idempotencyKey     String            @map("idempotency_key")
+  requestHash        String            @map("request_hash")
+  status             IdempotencyStatus @default(IN_PROGRESS)
+  leaseToken         String            @map("lease_token")
+  leaseVersion       Int               @default(1) @map("lease_version")
+  /// Phase 4+ rule: Lease expiration checks must use PostgreSQL clock_timestamp()
+  /// rather than now(), CURRENT_TIMESTAMP, or an application-server clock.
+  /// Conditional takeover/update must verify leaseToken, leaseVersion,
+  /// status = IN_PROGRESS, and lease_expires_at > clock_timestamp().
+  leaseExpiresAt     DateTime          @map("lease_expires_at") @db.Timestamptz(3)
+  orderId            String?           @unique @map("order_id") @db.Uuid
+  responseStatusCode Int?              @map("response_status_code")
+  responseBody       Json?             @map("response_body")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, scope, idempotencyKey])
+  @@index([leaseExpiresAt])
+  @@map("idempotency_records")
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @map("actor_id") @db.Uuid
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  beforeState Json?    @map("before_state")
+  afterState  Json?    @map("after_state")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  requestId   String?  @map("request_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("admin_audit_logs")
+}
+
+model StoreConfig {
+  id                         String   @id @default("default")
+  storeName                  String   @default("Cara Store") @map("store_name")
+  defaultCurrencyCode        String   @default("USD") @map("default_currency_code") @db.Char(3)
+  defaultCurrencyExponent    Int      @default(2) @map("default_currency_exponent")
+  flatShippingFeeMinor       BigInt   @default(0) @map("flat_shipping_fee_minor")
+  freeShippingThresholdMinor BigInt?  @map("free_shipping_threshold_minor")
+  codEnabled                 Boolean  @default(true) @map("cod_enabled")
+  chapaEnabled               Boolean  @default(true) @map("chapa_enabled")
+  taxRateBps                 Int      @default(0) @map("tax_rate_bps")
+  maintenanceMode            Boolean  @default(false) @map("maintenance_mode")
+  updatedById                String?  @map("updated_by_id") @db.Uuid
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  @@map("store_config")
+}
