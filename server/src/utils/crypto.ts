@@ -89,14 +89,15 @@ export async function signAccessToken(
   input: { userId: string; role: UserRole; tokenVersion: number },
   config: AccessTokenConfig = getDefaultAccessTokenConfig(),
 ): Promise<string> {
+  const nowSec = Math.floor(Date.now() / 1000);
   return new SignJWT({ role: input.role, tv: input.tokenVersion })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(input.userId)
     .setJti(randomUUID())
     .setIssuer(config.issuer)
     .setAudience(config.audience)
-    .setIssuedAt()
-    .setExpirationTime(`${config.ttlSeconds}s`)
+    .setIssuedAt(nowSec)
+    .setExpirationTime(nowSec + config.ttlSeconds)
     .sign(config.secret);
 }
 
