@@ -418,3 +418,16 @@ button{
     justify-content: start;  
 }
 }
+
+body.dark {
+  background: #121212;
+  color: white;
+}
+body.dark .header,
+body.dark .footer,
+body.dark .accessories,
+body.dark .recommendations,
+body.dark .last-viewed-grid-list {
+  background-color: #1f1f1f;
+  color: white;
+}
