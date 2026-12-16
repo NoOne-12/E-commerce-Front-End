@@ -1,6 +1,21 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { isProduction } from './env.js';
 import { logger, redactString } from './logger.js';
+
+const TRANSIENT_DB_ERROR_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+
+export function isDatabaseUnavailableError(err: unknown): boolean {
+  if (
+    err instanceof Prisma.PrismaClientInitializationError ||
+    err instanceof Prisma.PrismaClientRustPanicError
+  ) {
+    return true;
+  }
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    return TRANSIENT_DB_ERROR_CODES.has(err.code);
+  }
+  return false;
+}
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
