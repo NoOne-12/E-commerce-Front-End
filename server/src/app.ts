@@ -1,3 +1,5 @@
+import type { PrismaClient } from '@prisma/client';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -5,14 +7,22 @@ import morgan from 'morgan';
 import { env, isTest } from './config/env.js';
 import { logger } from './config/logger.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import type { AuthRateLimitConfig } from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
+import { createAuthRouter } from './routes/auth.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
+import type { AuthServiceDeps } from './services/auth.service.js';
+import type { AuthCookiePolicy } from './utils/cookies.js';
 
 export interface CreateAppOptions {
   corsOrigins?: string[];
   jsonBodyLimit?: string;
   checkReadiness?: ReadinessChecker;
   enableRequestLogging?: boolean;
+  db?: PrismaClient;
+  authRateLimits?: AuthRateLimitConfig;
+  authServiceDeps?: AuthServiceDeps;
+  authCookiePolicy?: AuthCookiePolicy;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -37,10 +47,18 @@ export function createApp(options: CreateAppOptions = {}): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Request-Id',
+        'X-CSRF-Token',
+        'Idempotency-Key',
+      ],
       exposedHeaders: ['X-Request-Id'],
     }),
   );
+
+  app.use(cookieParser());
 
   if (enableRequestLogging) {
     morgan.token('request-id', (req) => {
@@ -72,6 +90,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use(express.urlencoded({ extended: false, limit: jsonBodyLimit }));
 
   app.use('/api/v1', createHealthRouter(options.checkReadiness));
+  app.use(
+    '/api/v1/auth',
+    createAuthRouter({
+      db: options.db,
+      allowedOrigins,
+      rateLimits: options.authRateLimits,
+      serviceDeps: options.authServiceDeps,
+      cookiePolicy: options.authCookiePolicy,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);
