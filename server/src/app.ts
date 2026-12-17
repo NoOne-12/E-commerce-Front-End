@@ -7,11 +7,12 @@ import morgan from 'morgan';
 import { env, isTest } from './config/env.js';
 import { logger } from './config/logger.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import type { AuthRateLimitConfig } from './middleware/rateLimit.middleware.js';
+import type { AuthRateLimitConfig, PublicCatalogRateLimitConfig } from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createAdminCatalogRouter } from './routes/adminCatalog.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
+import { createPublicCatalogRouter } from './routes/publicCatalog.routes.js';
 import type { AuthServiceDeps } from './services/auth.service.js';
 import type { AuthCookiePolicy } from './utils/cookies.js';
 
@@ -22,6 +23,7 @@ export interface CreateAppOptions {
   enableRequestLogging?: boolean;
   db?: PrismaClient;
   authRateLimits?: AuthRateLimitConfig;
+  publicCatalogRateLimits?: PublicCatalogRateLimitConfig;
   authServiceDeps?: AuthServiceDeps;
   authCookiePolicy?: AuthCookiePolicy;
 }
@@ -102,6 +104,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
   app.use('/api/v1/admin', createAdminCatalogRouter({ db: options.db }));
+  app.use(
+    '/api/v1',
+    createPublicCatalogRouter({
+      db: options.db,
+      rateLimits: options.publicCatalogRateLimits,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);
