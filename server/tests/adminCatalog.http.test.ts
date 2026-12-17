@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app.js';
+import { createCategory } from '../src/services/catalog.service.js';
 import { signAccessToken } from '../src/utils/crypto.js';
 
 const PSQL_EXE = 'C:\\Program Files\\PostgreSQL\\18\\bin\\psql.exe';
@@ -413,5 +414,210 @@ describe('Phase 4.3.1 Admin Catalog HTTP Integration (Disposable PostgreSQL)', (
       () => db.$executeRaw`DELETE FROM admin_audit_logs WHERE id = ${logs[0].id}::uuid`,
       /immutable/i,
     );
+  });
+
+  it('Phase 4.3.1.1 hardening: audit rollback, conflicts, validation, reactivation, and PATCH default-variant archival', async () => {
+    // 1. AdminAuditLog insertion failure rolls back catalog mutation
+    await assert.rejects(
+      () =>
+        createCategory(
+          { name: 'Rollback Category', slug: 'rollback-cat' },
+          { actorId: randomUUID(), requestId: 'rollback-test' },
+          db,
+        ),
+    );
+    const rolledBackCat = await db.category.findUnique({ where: { slug: 'rollback-cat' } });
+    assert.equal(rolledBackCat, null);
+
+    // 2. Invalid UUID route parameter & pagination limit > 100 rejected
+    const badUuidRes = await fetch(`${baseUrl}/api/v1/admin/categories/not-a-uuid`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'X' }),
+    });
+    assert.equal(badUuidRes.status, 400);
+
+    const badLimitRes = await fetch(`${baseUrl}/api/v1/admin/products?limit=101`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(badLimitRes.status, 400);
+
+    // Setup two categories & products
+    const cat1Res = await fetch(`${baseUrl}/api/v1/admin/categories`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Hardening Cat 1', slug: 'hardening-cat-1' }),
+    });
+    assert.equal(cat1Res.status, 201);
+    const cat1Id = ((await cat1Res.json()) as { data: { id: string } }).data.id;
+
+    const prod1Res = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        categoryId: cat1Id,
+        name: 'Hardening Prod 1',
+        slug: 'hardening-prod-1',
+        basePriceMinor: '1500',
+      }),
+    });
+    assert.equal(prod1Res.status, 201);
+    const prod1Id = ((await prod1Res.json()) as { data: { id: string } }).data.id;
+
+    // 3. Duplicate product slug -> 409 CONFLICT
+    const dupProdSlugRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        categoryId: cat1Id,
+        name: 'Hardening Prod Dup',
+        slug: 'hardening-prod-1',
+        basePriceMinor: '1500',
+      }),
+    });
+    assert.equal(dupProdSlugRes.status, 409);
+
+    const prod2Res = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        categoryId: cat1Id,
+        name: 'Hardening Prod 2',
+        slug: 'hardening-prod-2',
+        basePriceMinor: '2500',
+      }),
+    });
+    assert.equal(prod2Res.status, 201);
+    const prod2Id = ((await prod2Res.json()) as { data: { id: string } }).data.id;
+
+    // Create default variant on prod1
+    const var1Res = await fetch(`${baseUrl}/api/v1/admin/products/${prod1Id}/variants`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sku: 'HARD-SKU-001',
+        title: 'Default Variant',
+        priceMinor: '1500',
+        isDefault: true,
+      }),
+    });
+    assert.equal(var1Res.status, 201);
+    const var1Id = ((await var1Res.json()) as { data: { id: string } }).data.id;
+
+    // 4. Duplicate SKU -> 409 CONFLICT
+    const dupSkuRes = await fetch(`${baseUrl}/api/v1/admin/products/${prod2Id}/variants`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sku: 'HARD-SKU-001',
+        title: 'Dup SKU Variant',
+        priceMinor: '2500',
+      }),
+    });
+    assert.equal(dupSkuRes.status, 409);
+
+    // 5. Image creation with a variant belonging to another product -> 400 INVALID_VARIANT_REFERENCE
+    const crossVarImgRes = await fetch(`${baseUrl}/api/v1/admin/products/${prod2Id}/images`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        variantId: var1Id,
+        url: 'https://cdn.example.com/cross.png',
+      }),
+    });
+    assert.equal(crossVarImgRes.status, 400);
+    const crossVarJson = (await crossVarImgRes.json()) as { code: string };
+    assert.equal(crossVarJson.code, 'INVALID_VARIANT_REFERENCE');
+
+    // 6. PATCH archival of default variant clears isDefault, while respecting reservedQuantity > 0
+    await db.productVariant.update({
+      where: { id: var1Id },
+      data: { stockQuantity: 4, reservedQuantity: 1 },
+    });
+    const patchArchiveBlocked = await fetch(
+      `${baseUrl}/api/v1/admin/products/${prod1Id}/variants/${var1Id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ isActive: false }),
+      },
+    );
+    assert.equal(patchArchiveBlocked.status, 409);
+
+    await db.productVariant.update({
+      where: { id: var1Id },
+      data: { reservedQuantity: 0 },
+    });
+    const patchArchiveOk = await fetch(
+      `${baseUrl}/api/v1/admin/products/${prod1Id}/variants/${var1Id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ isActive: false }),
+      },
+    );
+    assert.equal(patchArchiveOk.status, 200);
+    const patchArchiveJson = (await patchArchiveOk.json()) as {
+      data: { isActive: boolean; isDefault: boolean };
+    };
+    assert.equal(patchArchiveJson.data.isActive, false);
+    assert.equal(patchArchiveJson.data.isDefault, false);
+
+    // 7. Product reactivation into archived category (with categoryId omitted) -> 409 CATEGORY_INACTIVE
+    await fetch(`${baseUrl}/api/v1/admin/products/${prod1Id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/admin/products/${prod2Id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const archiveCat1Res = await fetch(`${baseUrl}/api/v1/admin/categories/${cat1Id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(archiveCat1Res.status, 200);
+
+    const reactivateRes = await fetch(`${baseUrl}/api/v1/admin/products/${prod1Id}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ isActive: true }),
+    });
+    assert.equal(reactivateRes.status, 409);
+    const reactivateJson = (await reactivateRes.json()) as { code: string };
+    assert.equal(reactivateJson.code, 'CATEGORY_INACTIVE');
   });
 });
