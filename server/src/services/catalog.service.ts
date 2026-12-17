@@ -23,6 +23,17 @@ const CATALOG_TX_OPTIONS = {
   timeout: 5000,
 } as const;
 
+/**
+ * Canonical Lock Order for Catalog Mutations:
+ *   1. Advisory lock `categories_hierarchy` (category hierarchy mutations only)
+ *   2. `categories` rows (`ORDER BY id ASC FOR UPDATE`)
+ *   3. `products` row (`FOR UPDATE`)
+ *   4. `product_variants` rows (`ORDER BY id ASC FOR UPDATE`)
+ *
+ * All multi-table catalog mutations must acquire locks in this strict order
+ * to prevent deadlocks and READ COMMITTED active-product/archived-category races.
+ */
+
 export interface CreateCategoryInput {
   name: string;
   slug: string;
@@ -245,6 +256,13 @@ export async function updateCategory(
   return db.$transaction(async (tx) => {
     await lockCategoriesHierarchy(tx);
 
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM categories WHERE id = ${categoryId}::uuid FOR UPDATE
+    `;
+    if (locked.length === 0) {
+      throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
+    }
+
     const existing = await tx.category.findUnique({ where: { id: categoryId } });
     if (!existing) {
       throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
@@ -306,6 +324,13 @@ export async function archiveCategory(
 ): Promise<CategoryDto> {
   return db.$transaction(async (tx) => {
     await lockCategoriesHierarchy(tx);
+
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM categories WHERE id = ${categoryId}::uuid FOR UPDATE
+    `;
+    if (locked.length === 0) {
+      throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
+    }
 
     const existing = await tx.category.findUnique({ where: { id: categoryId } });
     if (!existing) {
@@ -386,16 +411,16 @@ export async function createProduct(
   assertCompareAtPriceValid(input.basePriceMinor, input.compareAtPriceMinor);
 
   return db.$transaction(async (tx) => {
-    const category = await tx.category.findUnique({
-      where: { id: input.categoryId },
-      select: { id: true, isActive: true },
-    });
+    const categoryRows = await tx.$queryRaw<Array<{ id: string; is_active: boolean }>>`
+      SELECT id, is_active FROM categories WHERE id = ${input.categoryId}::uuid FOR UPDATE
+    `;
+    const category = categoryRows[0];
     if (!category) {
       throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
     }
-    if (!category.isActive && (input.isActive ?? true)) {
+    if (!category.is_active && (input.isActive ?? true)) {
       throw new AppError(
-        400,
+        409,
         'CATEGORY_INACTIVE',
         'Cannot create an active product in an archived category',
       );
@@ -441,16 +466,45 @@ export async function updateProduct(
   db: PrismaClient = defaultPrisma,
 ): Promise<ProductDto> {
   return db.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    const initial = await tx.product.findUnique({
+      where: { id: productId },
+      select: { id: true, categoryId: true },
+    });
+    if (!initial) {
+      throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+    }
+
+    const categoryIdsToLock = Array.from(
+      new Set([initial.categoryId, ...(input.categoryId ? [input.categoryId] : [])]),
+    ).sort();
+
+    const lockedCategories = await tx.$queryRaw<Array<{ id: string; is_active: boolean }>>`
+      SELECT id, is_active
+      FROM categories
+      WHERE id = ANY(${categoryIdsToLock}::uuid[])
+      ORDER BY id ASC
+      FOR UPDATE
+    `;
+    const categoryMap = new Map(lockedCategories.map((c) => [c.id, c]));
+
+    const lockedProduct = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM products WHERE id = ${productId}::uuid FOR UPDATE
     `;
-    if (locked.length === 0) {
+    if (lockedProduct.length === 0) {
       throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
     }
 
     const existing = await tx.product.findUnique({ where: { id: productId } });
     if (!existing) {
       throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+    }
+
+    if (!categoryMap.has(existing.categoryId)) {
+      throw new AppError(
+        409,
+        'CONCURRENT_UPDATE_CONFLICT',
+        'Product category was concurrently modified; please retry',
+      );
     }
 
     const effectiveBasePrice = input.basePriceMinor ?? existing.basePriceMinor;
@@ -460,19 +514,19 @@ export async function updateProduct(
         : existing.compareAtPriceMinor;
     assertCompareAtPriceValid(effectiveBasePrice, effectiveCompareAt);
 
-    if (input.categoryId !== undefined) {
-      const category = await tx.category.findUnique({
-        where: { id: input.categoryId },
-        select: { id: true, isActive: true },
-      });
+    const effectiveCategoryId = input.categoryId ?? existing.categoryId;
+    const effectiveIsActive = input.isActive ?? existing.isActive;
+
+    if (input.categoryId !== undefined || input.isActive === true) {
+      const category = categoryMap.get(effectiveCategoryId);
       if (!category) {
         throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
       }
-      if (!category.isActive && (input.isActive ?? existing.isActive)) {
+      if (!category.is_active && effectiveIsActive) {
         throw new AppError(
-          400,
+          409,
           'CATEGORY_INACTIVE',
-          'Cannot assign an active product to an archived category',
+          'Cannot assign or reactivate an active product in an archived category',
         );
       }
     }
@@ -680,7 +734,9 @@ export async function updateProductVariant(
       );
     }
 
-    if (input.isDefault === true && !existing.isDefault) {
+    const effectiveIsDefault = input.isActive === false ? false : input.isDefault;
+
+    if (effectiveIsDefault === true && !existing.isDefault) {
       await tx.productVariant.updateMany({
         where: { productId, isDefault: true, id: { not: variantId } },
         data: { isDefault: false },
@@ -708,7 +764,7 @@ export async function updateProductVariant(
         ...(input.currencyExponent !== undefined
           ? { currencyExponent: input.currencyExponent }
           : {}),
-        ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
+        ...(effectiveIsDefault !== undefined ? { isDefault: effectiveIsDefault } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
     });
