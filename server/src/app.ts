@@ -9,6 +9,7 @@ import { logger } from './config/logger.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import type { AuthRateLimitConfig } from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
+import { createAdminCatalogRouter } from './routes/adminCatalog.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
 import type { AuthServiceDeps } from './services/auth.service.js';
@@ -100,6 +101,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       cookiePolicy: options.authCookiePolicy,
     }),
   );
+  app.use('/api/v1/admin', createAdminCatalogRouter({ db: options.db }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
