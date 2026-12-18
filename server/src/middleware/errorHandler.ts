@@ -115,6 +115,16 @@ export function createErrorHandler(prodMode = isProduction) {
         sendErrorResponse(res, 400, 'REFERENCE_VIOLATION', 'Invalid resource reference', req.requestId);
         return;
       }
+      if (err.code === 'P2034') {
+        sendErrorResponse(
+          res,
+          409,
+          'TRANSACTION_CONFLICT',
+          'Transaction failed due to a write conflict or deadlock',
+          req.requestId,
+        );
+        return;
+      }
     }
 
     logger.error('Unhandled server error', {
