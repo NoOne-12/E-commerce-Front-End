@@ -10,6 +10,7 @@ import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandl
 import type { AuthRateLimitConfig, PublicCatalogRateLimitConfig } from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createAdminCatalogRouter } from './routes/adminCatalog.routes.js';
+import { createAdminInventoryRouter } from './routes/adminInventory.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
 import { createPublicCatalogRouter } from './routes/publicCatalog.routes.js';
@@ -103,6 +104,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       cookiePolicy: options.authCookiePolicy,
     }),
   );
+  app.use('/api/v1/admin/inventory', createAdminInventoryRouter({ db: options.db }));
   app.use('/api/v1/admin', createAdminCatalogRouter({ db: options.db }));
   app.use(
     '/api/v1',
