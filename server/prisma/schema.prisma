@@ -436,7 +436,7 @@ model InventoryMovement {
   quantityDelta Int                   @map("quantity_delta")
   balanceAfter  Int                   @map("balance_after")
   reason        String?
-  referenceKey  String?               @unique @map("reference_key")
+  referenceKey  String                @unique @map("reference_key")
   createdAt     DateTime              @default(now()) @map("created_at")
 
   variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
