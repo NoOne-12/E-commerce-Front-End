@@ -56,6 +56,18 @@ export function hashRefreshToken(rawToken: string): string {
   return createHash('sha256').update(rawToken, 'utf8').digest('hex');
 }
 
+export function generateGuestCartToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export function hashGuestCartToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+export function hashCartCsrfSession(rawSessionId: string): string {
+  return createHash('sha256').update(rawSessionId, 'utf8').digest('hex');
+}
+
 // ============================================================================
 // Access Token (JWT HS256 via jose)
 // ============================================================================
@@ -139,7 +151,7 @@ export async function verifyAccessToken(
 // CSRF Token Primitives (HMAC-SHA256)
 // ============================================================================
 
-export type CsrfScope = 'pre' | 'fam';
+export type CsrfScope = 'pre' | 'fam' | 'cart';
 
 export interface CsrfTokenClaims {
   scope: CsrfScope;
@@ -180,7 +192,7 @@ export function verifyCsrfToken(
 
   const [version, scope, subjectId, expStr, nonceHex, sig] = parts;
   if (version !== 'v1') return null;
-  if (scope !== 'pre' && scope !== 'fam') return null;
+  if (scope !== 'pre' && scope !== 'fam' && scope !== 'cart') return null;
   if (!subjectId || !/^[0-9a-f]{32}$/i.test(nonceHex) || !sig) return null;
 
   const expiresAtUnixSec = Number(expStr);

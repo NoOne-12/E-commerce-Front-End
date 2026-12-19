@@ -1,5 +1,5 @@
-import type { RequestHandler } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import type { Request, RequestHandler } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 
 export interface AuthRateLimitConfig {
   loginMax?: number;
@@ -15,12 +15,27 @@ export interface PublicCatalogRateLimitConfig {
   max?: number;
 }
 
-function createRateLimiter(windowMs: number, max: number): RequestHandler {
+export interface CartRateLimitConfig {
+  windowMs?: number;
+  csrfMax?: number;
+  readMax?: number;
+  guestBootstrapMax?: number;
+  guestMutationMax?: number;
+  customerMutationMax?: number;
+  mergeMax?: number;
+}
+
+function createRateLimiter(
+  windowMs: number,
+  max: number,
+  keyGenerator?: (req: Request) => string,
+): RequestHandler {
   return rateLimit({
     windowMs,
     max,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    ...(keyGenerator ? { keyGenerator } : {}),
     handler(req, res) {
       res.status(429).json({
         success: false,
@@ -56,4 +71,24 @@ export function createPublicCatalogRateLimiter(
   const windowMs = config.windowMs ?? 60 * 1000;
   const max = config.max ?? 120;
   return createRateLimiter(windowMs, max);
+}
+
+/**
+ * Rate limiters for cart endpoints.
+ * Authenticated customer limiters derive keys strictly from verified `req.authUser.id`
+ * (never client-supplied headers) with IP fallback via `ipKeyGenerator`.
+ */
+export function createCartRateLimiters(config: CartRateLimitConfig = {}) {
+  const windowMs = config.windowMs ?? 60 * 1000;
+  const userOrIpKey = (req: Request): string =>
+    req.authUser?.id ? `user:${req.authUser.id}` : `ip:${ipKeyGenerator(req.ip ?? '')}`;
+
+  return {
+    csrf: createRateLimiter(windowMs, config.csrfMax ?? 60),
+    read: createRateLimiter(windowMs, config.readMax ?? 120),
+    guestBootstrap: createRateLimiter(windowMs, config.guestBootstrapMax ?? 15),
+    guestMutation: createRateLimiter(windowMs, config.guestMutationMax ?? 30),
+    customerMutation: createRateLimiter(windowMs, config.customerMutationMax ?? 60, userOrIpKey),
+    merge: createRateLimiter(windowMs, config.mergeMax ?? 10, userOrIpKey),
+  };
 }

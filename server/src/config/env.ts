@@ -159,6 +159,8 @@ export const envSchema = z
     REFRESH_RECOVERY_GRACE_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
     REFRESH_FAMILY_MAX_LIFETIME_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     REFRESH_FAMILY_MAX_ROTATIONS: z.coerce.number().int().min(1).max(10000).default(1000),
+    GUEST_CART_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+    MAX_CART_ITEM_QUANTITY: z.coerce.number().int().min(1).max(2_147_483_647).default(99),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     COOKIE_SECURE: z
       .enum(['true', 'false'])

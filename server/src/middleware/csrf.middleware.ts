@@ -3,10 +3,10 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { env } from '../config/env.js';
 import { isDatabaseUnavailableError, prisma as defaultPrisma } from '../config/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { CSRF_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../utils/cookies.js';
+import { CART_CSRF_COOKIE_NAME, CSRF_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../utils/cookies.js';
 import { hashRefreshToken, verifyCsrfToken } from '../utils/crypto.js';
 
-export type CsrfMode = 'pre' | 'fam' | 'logout';
+export type CsrfMode = 'pre' | 'fam' | 'logout' | 'cart';
 
 export function isAllowedOriginOrReferer(req: Request, allowedOrigins: string[]): boolean {
   const originHeader = req.header('origin')?.trim();
@@ -68,8 +68,24 @@ export function createRequireCsrf(
 
       const cookies = req.cookies as Record<string, unknown> | undefined;
       const csrfSid = typeof cookies?.[CSRF_COOKIE_NAME] === 'string' ? cookies[CSRF_COOKIE_NAME] : undefined;
+      const cartCsrfSid =
+        typeof cookies?.[CART_CSRF_COOKIE_NAME] === 'string'
+          ? cookies[CART_CSRF_COOKIE_NAME]
+          : undefined;
       const rawRt =
         typeof cookies?.[REFRESH_COOKIE_NAME] === 'string' ? cookies[REFRESH_COOKIE_NAME] : undefined;
+
+      if (mode === 'cart') {
+        if (!cartCsrfSid) {
+          throw new AppError(403, 'CSRF_INVALID', 'Missing cart CSRF cookie');
+        }
+        const claims = verifyCsrfToken(csrfHeader, { scope: 'cart', subjectId: cartCsrfSid });
+        if (!claims) {
+          throw new AppError(403, 'CSRF_INVALID', 'Invalid or expired CSRF token');
+        }
+        next();
+        return;
+      }
 
       if (mode === 'pre') {
         if (!csrfSid) {
