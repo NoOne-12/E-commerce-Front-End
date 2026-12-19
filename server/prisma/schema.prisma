@@ -237,18 +237,35 @@ model ProductImage {
 model Cart {
   id               String    @id @default(uuid()) @db.Uuid
   userId           String?   @unique @map("user_id") @db.Uuid
-  guestToken       String?   @unique @map("guest_token")
+  guestTokenHash   String?   @unique @map("guest_token_hash")
+  csrfSessionHash  String?   @unique @map("csrf_session_hash")
   currencyCode     String    @default("USD") @map("currency_code") @db.Char(3)
   currencyExponent Int       @default(2) @map("currency_exponent")
-  expiresAt        DateTime? @map("expires_at")
+  version          Int       @default(1)
+  expiresAt        DateTime? @map("expires_at") @db.Timestamptz(3)
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items CartItem[]
+  user        User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items       CartItem[]
+  guestTokens GuestCartToken[]
 
   @@index([expiresAt])
   @@map("carts")
+}
+
+model GuestCartToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  cartId    String   @map("cart_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@index([cartId])
+  @@index([expiresAt])
+  @@map("guest_cart_tokens")
 }
 
 model CartItem {
