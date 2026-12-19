@@ -7,11 +7,16 @@ import morgan from 'morgan';
 import { env, isTest } from './config/env.js';
 import { logger } from './config/logger.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import type { AuthRateLimitConfig, PublicCatalogRateLimitConfig } from './middleware/rateLimit.middleware.js';
+import type {
+  AuthRateLimitConfig,
+  CartRateLimitConfig,
+  PublicCatalogRateLimitConfig,
+} from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createAdminCatalogRouter } from './routes/adminCatalog.routes.js';
 import { createAdminInventoryRouter } from './routes/adminInventory.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createCartRouter } from './routes/cart.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
 import { createPublicCatalogRouter } from './routes/publicCatalog.routes.js';
 import type { AuthServiceDeps } from './services/auth.service.js';
@@ -24,9 +29,11 @@ export interface CreateAppOptions {
   enableRequestLogging?: boolean;
   db?: PrismaClient;
   authRateLimits?: AuthRateLimitConfig;
+  cartRateLimits?: CartRateLimitConfig;
   publicCatalogRateLimits?: PublicCatalogRateLimitConfig;
   authServiceDeps?: AuthServiceDeps;
   authCookiePolicy?: AuthCookiePolicy;
+  cartCookiePolicy?: AuthCookiePolicy;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -102,6 +109,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
       rateLimits: options.authRateLimits,
       serviceDeps: options.authServiceDeps,
       cookiePolicy: options.authCookiePolicy,
+    }),
+  );
+  app.use(
+    '/api/v1/cart',
+    createCartRouter({
+      rateLimits: options.cartRateLimits,
+      cookiePolicy: options.cartCookiePolicy ?? options.authCookiePolicy,
     }),
   );
   app.use('/api/v1/admin/inventory', createAdminInventoryRouter({ db: options.db }));
