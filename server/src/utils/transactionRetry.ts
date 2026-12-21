@@ -15,6 +15,7 @@ export const DEFAULT_TX_MAX_DELAY_MS = 100;
 export interface TransactionRetryOptions {
   maxRetries?: number;
   maxCustomRetries?: number;
+  maxTotalAttempts?: number;
   isRetryableTxError?: (err: unknown) => boolean;
   baseDelayMs?: number;
   maxDelayMs?: number;
@@ -102,6 +103,18 @@ export async function runWithTransactionRetry<T>(
     );
   }
 
+  const maxTotalAttempts = options.maxTotalAttempts;
+  if (
+    maxTotalAttempts !== undefined &&
+    (!Number.isInteger(maxTotalAttempts) ||
+      maxTotalAttempts < 1 ||
+      maxTotalAttempts > 1 + 2 * MAX_ALLOWED_TX_RETRIES)
+  ) {
+    throw new RangeError(
+      `maxTotalAttempts must be an integer between 1 and ${1 + 2 * MAX_ALLOWED_TX_RETRIES}`,
+    );
+  }
+
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_TX_BASE_DELAY_MS;
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_TX_MAX_DELAY_MS;
   const txOptions = {
@@ -109,15 +122,20 @@ export async function runWithTransactionRetry<T>(
     timeout: options.timeout ?? DEFAULT_TX_OPTIONS.timeout,
   };
 
+  let totalAttempts = 0;
   let p2034Attempts = 0;
   let customAttempts = 0;
 
   while (true) {
+    totalAttempts += 1;
     try {
       return await db.$transaction(fn, txOptions);
     } catch (err) {
       if (isPrismaTransactionConflictError(err)) {
-        if (p2034Attempts >= requestedRetries) {
+        if (
+          p2034Attempts >= requestedRetries ||
+          (maxTotalAttempts !== undefined && totalAttempts >= maxTotalAttempts)
+        ) {
           throw new AppError(
             409,
             'TRANSACTION_CONFLICT',
@@ -133,7 +151,10 @@ export async function runWithTransactionRetry<T>(
       }
 
       if (options.isRetryableTxError?.(err)) {
-        if (customAttempts >= requestedCustomRetries) {
+        if (
+          customAttempts >= requestedCustomRetries ||
+          (maxTotalAttempts !== undefined && totalAttempts >= maxTotalAttempts)
+        ) {
           throw err;
         }
         customAttempts += 1;
