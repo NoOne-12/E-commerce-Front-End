@@ -25,6 +25,12 @@ export interface CartRateLimitConfig {
   mergeMax?: number;
 }
 
+export interface OrderRateLimitConfig {
+  windowMs?: number;
+  readMax?: number;
+  mutationMax?: number;
+}
+
 function createRateLimiter(
   windowMs: number,
   max: number,
@@ -90,5 +96,16 @@ export function createCartRateLimiters(config: CartRateLimitConfig = {}) {
     guestMutation: createRateLimiter(windowMs, config.guestMutationMax ?? 30),
     customerMutation: createRateLimiter(windowMs, config.customerMutationMax ?? 60, userOrIpKey),
     merge: createRateLimiter(windowMs, config.mergeMax ?? 10, userOrIpKey),
+  };
+}
+
+export function createOrderRateLimiters(config: OrderRateLimitConfig = {}) {
+  const windowMs = config.windowMs ?? 60 * 1000;
+  const userOrIpKey = (req: Request): string =>
+    req.authUser?.id ? `user:${req.authUser.id}` : `ip:${ipKeyGenerator(req.ip ?? '')}`;
+
+  return {
+    read: createRateLimiter(windowMs, config.readMax ?? 120, userOrIpKey),
+    mutation: createRateLimiter(windowMs, config.mutationMax ?? 30, userOrIpKey),
   };
 }
