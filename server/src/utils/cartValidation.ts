@@ -140,6 +140,8 @@ export const idempotencyKeySchema = z
     'Idempotency-Key may only contain alphanumeric characters, dots, underscores, colons, and hyphens',
   );
 
+export const mergeCartBodySchema = z.object({}).strict();
+
 /**
  * Parses an HTTP `If-Match` header carrying a cart version (e.g. `"3"` or `3` or `W/"3"`).
  * Returns `null` if missing or invalid.
