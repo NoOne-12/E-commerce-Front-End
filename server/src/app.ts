@@ -8,6 +8,7 @@ import { env, isTest } from './config/env.js';
 import { logger } from './config/logger.js';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import type {
+  AdminOrderRateLimitConfig,
   AuthRateLimitConfig,
   CartRateLimitConfig,
   OrderRateLimitConfig,
@@ -16,6 +17,7 @@ import type {
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { createAdminCatalogRouter } from './routes/adminCatalog.routes.js';
 import { createAdminInventoryRouter } from './routes/adminInventory.routes.js';
+import { createAdminOrdersRouter } from './routes/adminOrders.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createCartRouter } from './routes/cart.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
@@ -33,6 +35,7 @@ export interface CreateAppOptions {
   authRateLimits?: AuthRateLimitConfig;
   cartRateLimits?: CartRateLimitConfig;
   orderRateLimits?: OrderRateLimitConfig;
+  adminOrderRateLimits?: AdminOrderRateLimitConfig;
   publicCatalogRateLimits?: PublicCatalogRateLimitConfig;
   authServiceDeps?: AuthServiceDeps;
   authCookiePolicy?: AuthCookiePolicy;
@@ -130,6 +133,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
       allowedOrigins,
       rateLimits: options.orderRateLimits,
     }),
+  );
+  app.use(
+    '/api/v1/admin/orders',
+    createAdminOrdersRouter({ db: options.db, rateLimits: options.adminOrderRateLimits }),
   );
   app.use('/api/v1/admin/inventory', createAdminInventoryRouter({ db: options.db }));
   app.use('/api/v1/admin', createAdminCatalogRouter({ db: options.db }));
