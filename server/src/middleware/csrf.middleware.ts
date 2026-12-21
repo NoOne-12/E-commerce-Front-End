@@ -48,6 +48,17 @@ async function lookupRefreshFamilyId(
   }
 }
 
+export function createRequireOriginOrReferer(allowedOrigins?: string[]): RequestHandler {
+  const origins = allowedOrigins ?? env.CORS_ORIGINS;
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!isAllowedOriginOrReferer(req, origins)) {
+      next(new AppError(403, 'CSRF_INVALID', 'Invalid or missing request origin'));
+      return;
+    }
+    next();
+  };
+}
+
 export function createRequireCsrf(
   mode: CsrfMode,
   options: { db?: PrismaClient; allowedOrigins?: string[] } = {},
