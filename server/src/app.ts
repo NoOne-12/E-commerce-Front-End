@@ -114,6 +114,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use(
     '/api/v1/cart',
     createCartRouter({
+      db: options.db,
+      allowedOrigins,
       rateLimits: options.cartRateLimits,
       cookiePolicy: options.cartCookiePolicy ?? options.authCookiePolicy,
     }),
