@@ -10,6 +10,7 @@ import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandl
 import type {
   AuthRateLimitConfig,
   CartRateLimitConfig,
+  OrderRateLimitConfig,
   PublicCatalogRateLimitConfig,
 } from './middleware/rateLimit.middleware.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
@@ -18,6 +19,7 @@ import { createAdminInventoryRouter } from './routes/adminInventory.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createCartRouter } from './routes/cart.routes.js';
 import { createHealthRouter, type ReadinessChecker } from './routes/health.routes.js';
+import { createOrdersRouter } from './routes/orders.routes.js';
 import { createPublicCatalogRouter } from './routes/publicCatalog.routes.js';
 import type { AuthServiceDeps } from './services/auth.service.js';
 import type { AuthCookiePolicy } from './utils/cookies.js';
@@ -30,6 +32,7 @@ export interface CreateAppOptions {
   db?: PrismaClient;
   authRateLimits?: AuthRateLimitConfig;
   cartRateLimits?: CartRateLimitConfig;
+  orderRateLimits?: OrderRateLimitConfig;
   publicCatalogRateLimits?: PublicCatalogRateLimitConfig;
   authServiceDeps?: AuthServiceDeps;
   authCookiePolicy?: AuthCookiePolicy;
@@ -118,6 +121,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
       allowedOrigins,
       rateLimits: options.cartRateLimits,
       cookiePolicy: options.cartCookiePolicy ?? options.authCookiePolicy,
+    }),
+  );
+  app.use(
+    '/api/v1/orders',
+    createOrdersRouter({
+      db: options.db,
+      allowedOrigins,
+      rateLimits: options.orderRateLimits,
     }),
   );
   app.use('/api/v1/admin/inventory', createAdminInventoryRouter({ db: options.db }));
