@@ -31,6 +31,12 @@ export interface OrderRateLimitConfig {
   mutationMax?: number;
 }
 
+export interface AdminOrderRateLimitConfig {
+  windowMs?: number;
+  readMax?: number;
+  mutationMax?: number;
+}
+
 function createRateLimiter(
   windowMs: number,
   max: number,
@@ -107,5 +113,16 @@ export function createOrderRateLimiters(config: OrderRateLimitConfig = {}) {
   return {
     read: createRateLimiter(windowMs, config.readMax ?? 120, userOrIpKey),
     mutation: createRateLimiter(windowMs, config.mutationMax ?? 30, userOrIpKey),
+  };
+}
+
+export function createAdminOrderRateLimiters(config: AdminOrderRateLimitConfig = {}) {
+  const windowMs = config.windowMs ?? 60 * 1000;
+  const userOrIpKey = (req: Request): string =>
+    req.authUser?.id ? `user:${req.authUser.id}` : `ip:${ipKeyGenerator(req.ip ?? '')}`;
+
+  return {
+    read: createRateLimiter(windowMs, config.readMax ?? 120, userOrIpKey),
+    mutation: createRateLimiter(windowMs, config.mutationMax ?? 60, userOrIpKey),
   };
 }
