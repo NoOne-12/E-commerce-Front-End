@@ -41,6 +41,11 @@ export interface ExecuteWithIdempotencyInput<T> {
   ) => Promise<{ statusCode: number; body: T; orderId?: string | null }>;
   isRetryableTxError?: (err: unknown) => boolean;
   maxCustomRetries?: number;
+  maxTotalAttempts?: number;
+  recoverOnTxError?: (
+    db: PrismaClient,
+    err: unknown,
+  ) => Promise<{ statusCode: number; body: T; orderId?: string | null } | null>;
 }
 
 export interface IdempotencyExecutionResult<T> {
@@ -371,13 +376,102 @@ export async function executeWithIdempotency<T>(
       {
         isRetryableTxError: input.isRetryableTxError,
         maxCustomRetries: input.maxCustomRetries,
+        maxTotalAttempts: input.maxTotalAttempts,
       },
     );
   } catch (err) {
     const isLeaseLost = err instanceof AppError && err.code === 'IDEMPOTENCY_LEASE_LOST';
-    if (!isLeaseLost && !isDatabaseUnavailableError(err)) {
-      await markLeaseFailedBestEffort(db, lease);
+    const isOutcomeUncertain =
+      err instanceof AppError && err.code === 'IDEMPOTENCY_OUTCOME_UNCERTAIN';
+    if (isLeaseLost || isOutcomeUncertain || isDatabaseUnavailableError(err)) {
+      throw err;
     }
+
+    if (input.recoverOnTxError) {
+      let recovered: { statusCode: number; body: T; orderId?: string | null } | null = null;
+      try {
+        recovered = await input.recoverOnTxError(db, err);
+      } catch (recoveryErr) {
+        if (isDatabaseUnavailableError(recoveryErr)) {
+          throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Database service unavailable');
+        }
+        if (
+          recoveryErr instanceof AppError &&
+          recoveryErr.code === 'IDEMPOTENCY_OUTCOME_UNCERTAIN'
+        ) {
+          throw recoveryErr;
+        }
+        await markLeaseFailedBestEffort(db, lease);
+        throw recoveryErr;
+      }
+
+      if (recovered !== null) {
+        const validatedOrderId = optionalOrderIdSchema.parse(recovered.orderId) ?? null;
+        const serializedBody = JSON.stringify(sanitizeJsonValue(recovered.body));
+
+        let healed: Array<{ id: string }>;
+        try {
+          healed = await db.$queryRaw<Array<{ id: string }>>`
+            UPDATE idempotency_records
+            SET status = 'COMPLETED'::"IdempotencyStatus",
+                order_id = COALESCE(${validatedOrderId}::uuid, order_id),
+                response_status_code = ${recovered.statusCode},
+                response_body = ${serializedBody}::jsonb,
+                updated_at = clock_timestamp()
+            WHERE id = ${lease.id}::uuid
+              AND status = 'IN_PROGRESS'::"IdempotencyStatus"
+              AND lease_token = ${lease.lease_token}
+              AND lease_version = ${lease.lease_version}
+              AND request_hash = ${input.requestHash}
+              AND lease_expires_at > clock_timestamp()
+            RETURNING id::text AS id
+          `;
+        } catch (healErr) {
+          if (isDatabaseUnavailableError(healErr)) {
+            throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Database service unavailable');
+          }
+          throw healErr;
+        }
+
+        if (healed.length === 0) {
+          const existing = await findExistingRecord(db, input.userId, input.scope, parsedKey);
+          if (!existing) {
+            throw new AppError(
+              503,
+              'IDEMPOTENCY_OUTCOME_UNCERTAIN',
+              'Operation outcome could not be confirmed; please retry with the same Idempotency-Key',
+            );
+          }
+          if (existing.status === 'COMPLETED') {
+            if (existing.request_hash !== input.requestHash) {
+              throw new AppError(
+                409,
+                'IDEMPOTENCY_CONFLICT',
+                'Idempotency-Key was already used with a different request payload',
+              );
+            }
+            return {
+              replayed: true,
+              statusCode: existing.response_status_code ?? recovered.statusCode,
+              body: existing.response_body as T,
+            };
+          }
+          throw new AppError(
+            409,
+            'IDEMPOTENCY_LEASE_LOST',
+            'Idempotency lease expired or was superseded before completion',
+          );
+        }
+
+        return {
+          replayed: true,
+          statusCode: recovered.statusCode,
+          body: recovered.body,
+        };
+      }
+    }
+
+    await markLeaseFailedBestEffort(db, lease);
     throw err;
   }
 }
