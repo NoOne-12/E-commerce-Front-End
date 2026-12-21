@@ -14,6 +14,8 @@ export const DEFAULT_TX_MAX_DELAY_MS = 100;
 
 export interface TransactionRetryOptions {
   maxRetries?: number;
+  maxCustomRetries?: number;
+  isRetryableTxError?: (err: unknown) => boolean;
   baseDelayMs?: number;
   maxDelayMs?: number;
   maxWait?: number;
@@ -88,6 +90,18 @@ export async function runWithTransactionRetry<T>(
     throw new RangeError(`maxRetries must be an integer between 0 and ${MAX_ALLOWED_TX_RETRIES}`);
   }
 
+  const requestedCustomRetries =
+    options.maxCustomRetries ?? (options.isRetryableTxError ? requestedRetries : 0);
+  if (
+    !Number.isInteger(requestedCustomRetries) ||
+    requestedCustomRetries < 0 ||
+    requestedCustomRetries > MAX_ALLOWED_TX_RETRIES
+  ) {
+    throw new RangeError(
+      `maxCustomRetries must be an integer between 0 and ${MAX_ALLOWED_TX_RETRIES}`,
+    );
+  }
+
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_TX_BASE_DELAY_MS;
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_TX_MAX_DELAY_MS;
   const txOptions = {
@@ -95,32 +109,40 @@ export async function runWithTransactionRetry<T>(
     timeout: options.timeout ?? DEFAULT_TX_OPTIONS.timeout,
   };
 
-  for (let attempt = 0; attempt <= requestedRetries; attempt++) {
+  let p2034Attempts = 0;
+  let customAttempts = 0;
+
+  while (true) {
     try {
       return await db.$transaction(fn, txOptions);
     } catch (err) {
-      if (!isPrismaTransactionConflictError(err)) {
-        throw err;
+      if (isPrismaTransactionConflictError(err)) {
+        if (p2034Attempts >= requestedRetries) {
+          throw new AppError(
+            409,
+            'TRANSACTION_CONFLICT',
+            'Transaction failed due to a write conflict or deadlock',
+          );
+        }
+        const delayMs = Math.min(maxDelayMs, baseDelayMs * 2 ** p2034Attempts);
+        p2034Attempts += 1;
+        if (delayMs > 0) {
+          await sleep(delayMs);
+        }
+        continue;
       }
-      if (attempt >= requestedRetries) {
-        throw new AppError(
-          409,
-          'TRANSACTION_CONFLICT',
-          'Transaction failed due to a write conflict or deadlock',
-        );
+
+      if (options.isRetryableTxError?.(err)) {
+        if (customAttempts >= requestedCustomRetries) {
+          throw err;
+        }
+        customAttempts += 1;
+        continue;
       }
-      const delayMs = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
-      if (delayMs > 0) {
-        await sleep(delayMs);
-      }
+
+      throw err;
     }
   }
-
-  throw new AppError(
-    409,
-    'TRANSACTION_CONFLICT',
-    'Transaction failed due to a write conflict or deadlock',
-  );
 }
 
 /**
