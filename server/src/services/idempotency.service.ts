@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { z } from 'zod';
 import { isDatabaseUnavailableError, prisma as defaultPrisma } from '../config/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { idempotencyKeySchema } from '../utils/cartValidation.js';
@@ -7,6 +8,7 @@ import { sanitizeJsonValue } from '../utils/money.js';
 import { runWithTransactionRetry } from '../utils/transactionRetry.js';
 
 export const DEFAULT_IDEMPOTENCY_LEASE_SECONDS = 30;
+const optionalOrderIdSchema = z.string().uuid('orderId must be a valid UUID').nullable().optional();
 
 interface SqlIdempotencyRow {
   id: string;
@@ -34,7 +36,11 @@ export interface ExecuteWithIdempotencyInput<T> {
    * takeover hash equality.
    */
   allowCompletedReplay?: (storedRequestHash: string) => boolean;
-  executeInTx: (tx: Prisma.TransactionClient) => Promise<{ statusCode: number; body: T }>;
+  executeInTx: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<{ statusCode: number; body: T; orderId?: string | null }>;
+  isRetryableTxError?: (err: unknown) => boolean;
+  maxCustomRetries?: number;
 }
 
 export interface IdempotencyExecutionResult<T> {
@@ -326,38 +332,47 @@ export async function executeWithIdempotency<T>(
   const { lease } = reservation;
 
   try {
-    return await runWithTransactionRetry(db, async (tx) => {
-      const outcome = await input.executeInTx(tx);
-      const serializedBody = JSON.stringify(sanitizeJsonValue(outcome.body));
+    return await runWithTransactionRetry(
+      db,
+      async (tx) => {
+        const outcome = await input.executeInTx(tx);
+        const validatedOrderId = optionalOrderIdSchema.parse(outcome.orderId) ?? null;
+        const serializedBody = JSON.stringify(sanitizeJsonValue(outcome.body));
 
-      const completed = await tx.$queryRaw<Array<{ id: string }>>`
-        UPDATE idempotency_records
-        SET status = 'COMPLETED'::"IdempotencyStatus",
-            response_status_code = ${outcome.statusCode},
-            response_body = ${serializedBody}::jsonb,
-            updated_at = clock_timestamp()
-        WHERE id = ${lease.id}::uuid
-          AND status = 'IN_PROGRESS'::"IdempotencyStatus"
-          AND lease_token = ${lease.lease_token}
-          AND lease_version = ${lease.lease_version}
-          AND lease_expires_at > clock_timestamp()
-        RETURNING id::text AS id
-      `;
+        const completed = await tx.$queryRaw<Array<{ id: string }>>`
+          UPDATE idempotency_records
+          SET status = 'COMPLETED'::"IdempotencyStatus",
+              order_id = COALESCE(${validatedOrderId}::uuid, order_id),
+              response_status_code = ${outcome.statusCode},
+              response_body = ${serializedBody}::jsonb,
+              updated_at = clock_timestamp()
+          WHERE id = ${lease.id}::uuid
+            AND status = 'IN_PROGRESS'::"IdempotencyStatus"
+            AND lease_token = ${lease.lease_token}
+            AND lease_version = ${lease.lease_version}
+            AND lease_expires_at > clock_timestamp()
+          RETURNING id::text AS id
+        `;
 
-      if (completed.length === 0) {
-        throw new AppError(
-          409,
-          'IDEMPOTENCY_LEASE_LOST',
-          'Idempotency lease expired or was superseded before completion',
-        );
-      }
+        if (completed.length === 0) {
+          throw new AppError(
+            409,
+            'IDEMPOTENCY_LEASE_LOST',
+            'Idempotency lease expired or was superseded before completion',
+          );
+        }
 
-      return {
-        replayed: false,
-        statusCode: outcome.statusCode,
-        body: outcome.body,
-      };
-    });
+        return {
+          replayed: false,
+          statusCode: outcome.statusCode,
+          body: outcome.body,
+        };
+      },
+      {
+        isRetryableTxError: input.isRetryableTxError,
+        maxCustomRetries: input.maxCustomRetries,
+      },
+    );
   } catch (err) {
     const isLeaseLost = err instanceof AppError && err.code === 'IDEMPOTENCY_LEASE_LOST';
     if (!isLeaseLost && !isDatabaseUnavailableError(err)) {
