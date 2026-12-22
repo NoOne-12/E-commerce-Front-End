@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "test": "tsx --test --import ./tests/setup-env.ts tests/**/*.test.ts",
     "prisma:generate": "prisma generate",
-    "prisma:validate": "prisma validate"
+    "prisma:validate": "prisma validate",
+    "prisma:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
