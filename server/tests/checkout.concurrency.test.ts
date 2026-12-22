@@ -10,6 +10,7 @@ import { archiveProduct } from '../src/services/catalog.service.js';
 import { checkoutCodOrder, ORDER_CHECKOUT_SCOPE } from '../src/services/checkout.service.js';
 import {
   addCustomerCartItem,
+  deleteCustomerCartItem,
   updateCustomerCartItem,
 } from '../src/services/customerCart.service.js';
 import { adjustVariantStock, restockVariant } from '../src/services/inventory.service.js';
@@ -506,5 +507,116 @@ describe('Phase 4.3.5.2 Checkout Multi-Pool Concurrency & Recovery (Disposable P
       where: { userId: customer.id, idempotencyKey: idemKey },
     });
     assert.equal(totalOrders, 1);
+  });
+
+  it('serializes cart DELETE vs checkout in both lock-acquisition orderings without deadlock', async () => {
+    // 1. Checkout acquires carts FOR UPDATE first -> deleteCustomerCartItem waits -> CART_VERSION_CONFLICT
+    const cust1 = await createCustomer('del-chk-1');
+    const { variantId: var1 } = await createProductAndVariant(5);
+    const add1 = await addCustomerCartItem(
+      { userId: cust1.id, variantId: var1, quantity: 1, idempotencyKey: `add-${randomUUID()}` },
+      dbA,
+    );
+    const item1Id = add1.cart.items[0].id;
+
+    const gate1In = createGate();
+    const gate1Out = createGate();
+
+    const chk1Promise = checkoutCodOrder(
+      {
+        userId: cust1.id,
+        idempotencyKey: `chk-${randomUUID()}`,
+        paymentMethod: 'COD',
+        shippingAddress: defaultAddress,
+      },
+      dbA,
+      {
+        onBeforeIdempotencyCompletion: async () => {
+          gate1In.release();
+          await gate1Out.promise;
+        },
+      },
+    );
+
+    await gate1In.promise;
+
+    const del1Promise = deleteCustomerCartItem(
+      { userId: cust1.id, itemId: item1Id, expectedVersion: add1.cart.version },
+      dbB,
+    ).catch((err: unknown) => err);
+
+    await waitForLockWaiter(dbObserver, dbConfig.testDbName);
+    gate1Out.release();
+
+    const [chk1Res, del1Res] = await Promise.all([chk1Promise, del1Promise]);
+    assert.equal(chk1Res.statusCode, 201);
+    assert.ok(del1Res instanceof AppError && del1Res.code === 'CART_VERSION_CONFLICT');
+    const v1After = await dbObserver.productVariant.findUniqueOrThrow({ where: { id: var1 } });
+    assert.equal(v1After.stockQuantity, 5);
+    assert.equal(v1After.reservedQuantity, 1);
+    assert.equal(await dbObserver.order.count({ where: { userId: cust1.id } }), 1);
+    assert.equal(await dbObserver.inventoryMovement.count({ where: { orderId: chk1Res.order.id } }), 1);
+    assert.equal(
+      await dbObserver.cartItem.count({ where: { cart: { userId: cust1.id } } }),
+      0,
+    );
+
+    // 2. Cart DELETE transaction holds carts FOR UPDATE first -> checkoutCodOrder waits -> EMPTY_CART
+    const cust2 = await createCustomer('del-chk-2');
+    const { variantId: var2 } = await createProductAndVariant(5);
+    await addCustomerCartItem(
+      { userId: cust2.id, variantId: var2, quantity: 1, idempotencyKey: `add-${randomUUID()}` },
+      dbA,
+    );
+
+    const gate2In = createGate();
+    const gate2Out = createGate();
+
+    const delTxPromise = dbB.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id::text AS id
+        FROM carts
+        WHERE user_id = ${cust2.id}::uuid
+          AND guest_token_hash IS NULL
+          AND csrf_session_hash IS NULL
+          AND expires_at IS NULL
+        LIMIT 1
+        FOR UPDATE
+      `;
+      await tx.$executeRaw`DELETE FROM cart_items WHERE cart_id = ${locked[0].id}::uuid`;
+      await tx.$executeRaw`
+        UPDATE carts SET version = version + 1, updated_at = clock_timestamp()
+        WHERE id = ${locked[0].id}::uuid
+      `;
+      gate2In.release();
+      await gate2Out.promise;
+    });
+
+    await gate2In.promise;
+
+    const chk2Promise = checkoutCodOrder(
+      {
+        userId: cust2.id,
+        idempotencyKey: `chk-${randomUUID()}`,
+        paymentMethod: 'COD',
+        shippingAddress: defaultAddress,
+      },
+      dbA,
+    ).catch((err: unknown) => err);
+
+    await waitForLockWaiter(dbObserver, dbConfig.testDbName);
+    gate2Out.release();
+
+    const [, chk2Res] = await Promise.all([delTxPromise, chk2Promise]);
+    assert.ok(chk2Res instanceof AppError && chk2Res.code === 'EMPTY_CART');
+    assert.equal(await dbObserver.order.count({ where: { userId: cust2.id } }), 0);
+    const v2After = await dbObserver.productVariant.findUniqueOrThrow({ where: { id: var2 } });
+    assert.equal(v2After.stockQuantity, 5);
+    assert.equal(v2After.reservedQuantity, 0);
+    assert.equal(await dbObserver.inventoryMovement.count({ where: { variantId: var2, movementType: 'RESERVE' } }), 0);
+    assert.equal(
+      await dbObserver.cartItem.count({ where: { cart: { userId: cust2.id } } }),
+      0,
+    );
   });
 });
