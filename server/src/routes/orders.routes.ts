@@ -11,7 +11,7 @@ import {
   createOrderRateLimiters,
 } from '../middleware/rateLimit.middleware.js';
 import { validateRequest } from '../middleware/validate.js';
-import { orderIdParamsSchema, orderListQuerySchema } from '../utils/orderValidation.js';
+import { checkoutBodySchema, orderIdParamsSchema, orderListQuerySchema } from '../utils/orderValidation.js';
 
 export interface CreateOrdersRouterOptions {
   db?: PrismaClient;
@@ -27,6 +27,16 @@ export function createOrdersRouter(options: CreateOrdersRouterOptions = {}): Rou
   const requireCustomer = requireRole('CUSTOMER');
   const requireOriginOrReferer = createRequireOriginOrReferer(options.allowedOrigins);
   const limiters = createOrderRateLimiters(options.rateLimits);
+
+  router.post(
+    '/',
+    requireAuth,
+    requireCustomer,
+    limiters.mutation,
+    requireOriginOrReferer,
+    validateRequest({ body: checkoutBodySchema }),
+    controller.createOrder,
+  );
 
   router.get(
     '/',
