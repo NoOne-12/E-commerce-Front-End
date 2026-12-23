@@ -10,7 +10,14 @@ import {
   getCustomerCart,
   updateCustomerCartItem,
 } from '../services/customerCart.service.js';
-import { issueCartCsrfSession } from '../services/guestCart.service.js';
+import {
+  addGuestCartItem,
+  deleteGuestCartItem,
+  getGuestCart as getGuestCartService,
+  GuestCartNotFoundError,
+  issueCartCsrfSession,
+  updateGuestCartItem,
+} from '../services/guestCart.service.js';
 import { asyncHandler, sendSuccess } from '../utils/apiResponse.js';
 import {
   type CartDto,
@@ -28,6 +35,7 @@ import {
   GUEST_CART_COOKIE_NAME,
   clearGuestCartCookie,
   setCartCsrfCookie,
+  setGuestCartCookie,
 } from '../utils/cookies.js';
 import { z } from 'zod';
 
@@ -219,6 +227,143 @@ export function createCartController(options: CartControllerOptions = {}) {
     sendSuccess(res, { cart: result.cart, mergeSummary: result.mergeSummary }, result.statusCode);
   });
 
+  const getGuestCart = asyncHandler(async (req, res) => {
+    const cookies = req.cookies as Record<string, unknown> | undefined;
+    const cartCsrfSessionId =
+      typeof cookies?.[CART_CSRF_COOKIE_NAME] === 'string'
+        ? cookies[CART_CSRF_COOKIE_NAME]
+        : null;
+    const rawGuestToken =
+      typeof cookies?.[GUEST_CART_COOKIE_NAME] === 'string'
+        ? cookies[GUEST_CART_COOKIE_NAME]
+        : null;
+
+    const result = await getGuestCartService(
+      { cartCsrfSessionId, rawGuestToken },
+      db,
+    );
+
+    if (result.shouldClearGuestCookie) {
+      clearGuestCartCookie(res, cookiePolicy);
+    }
+
+    setCartETagIfPresent(res, result.cart);
+    sendSuccess(res, { cart: result.cart });
+  });
+
+  const addGuestItem = asyncHandler(async (req, res) => {
+    const { body } = getValidated<z.infer<typeof addCartItemBodySchema>>(req);
+    const cookies = req.cookies as Record<string, unknown> | undefined;
+    const cartCsrfSessionId = cookies?.[CART_CSRF_COOKIE_NAME];
+    if (typeof cartCsrfSessionId !== 'string' || cartCsrfSessionId.length === 0) {
+      throw new AppError(403, 'CSRF_INVALID', 'Missing cart CSRF session');
+    }
+
+    const rawGuestToken =
+      typeof cookies?.[GUEST_CART_COOKIE_NAME] === 'string'
+        ? cookies[GUEST_CART_COOKIE_NAME]
+        : null;
+
+    const result = await addGuestCartItem(
+      {
+        cartCsrfSessionId,
+        rawGuestToken,
+        variantId: body.variantId,
+        quantity: body.quantity,
+      },
+      db,
+    );
+
+    if (result.newRawGuestToken) {
+      setGuestCartCookie(res, result.newRawGuestToken, cookiePolicy);
+    }
+
+    setCartETagIfPresent(res, result.cart);
+    sendSuccess(res, { cart: result.cart }, result.statusCode);
+  });
+
+  const updateGuestItem = asyncHandler(async (req, res) => {
+    const { params, body } = getValidated<
+      z.infer<typeof updateCartItemBodySchema>,
+      z.infer<typeof cartItemIdParamsSchema>
+    >(req);
+    const cookies = req.cookies as Record<string, unknown> | undefined;
+    const cartCsrfSessionId = cookies?.[CART_CSRF_COOKIE_NAME];
+    if (typeof cartCsrfSessionId !== 'string' || cartCsrfSessionId.length === 0) {
+      throw new AppError(403, 'CSRF_INVALID', 'Missing cart CSRF session');
+    }
+
+    const rawGuestToken =
+      typeof cookies?.[GUEST_CART_COOKIE_NAME] === 'string'
+        ? cookies[GUEST_CART_COOKIE_NAME]
+        : null;
+
+    try {
+      const cart = await updateGuestCartItem(
+        {
+          cartCsrfSessionId,
+          rawGuestToken,
+          itemId: params.itemId,
+          quantity: body.quantity,
+          expectedVersion: body.expectedVersion,
+        },
+        db,
+      );
+
+      setCartETagIfPresent(res, cart);
+      sendSuccess(res, { cart });
+    } catch (err) {
+      if (err instanceof GuestCartNotFoundError && err.shouldClearGuestCookie) {
+        clearGuestCartCookie(res, cookiePolicy);
+      }
+      throw err;
+    }
+  });
+
+  const deleteGuestItem = asyncHandler(async (req, res) => {
+    const { params, query } = getValidated<
+      unknown,
+      z.infer<typeof cartItemIdParamsSchema>,
+      z.infer<typeof deleteCartItemQuerySchema>
+    >(req);
+
+    const expectedVersion = resolveDeleteExpectedVersion(
+      query.expectedVersion,
+      req.header('if-match'),
+    );
+
+    const cookies = req.cookies as Record<string, unknown> | undefined;
+    const cartCsrfSessionId = cookies?.[CART_CSRF_COOKIE_NAME];
+    if (typeof cartCsrfSessionId !== 'string' || cartCsrfSessionId.length === 0) {
+      throw new AppError(403, 'CSRF_INVALID', 'Missing cart CSRF session');
+    }
+
+    const rawGuestToken =
+      typeof cookies?.[GUEST_CART_COOKIE_NAME] === 'string'
+        ? cookies[GUEST_CART_COOKIE_NAME]
+        : null;
+
+    try {
+      const cart = await deleteGuestCartItem(
+        {
+          cartCsrfSessionId,
+          rawGuestToken,
+          itemId: params.itemId,
+          expectedVersion,
+        },
+        db,
+      );
+
+      setCartETagIfPresent(res, cart);
+      sendSuccess(res, { cart });
+    } catch (err) {
+      if (err instanceof GuestCartNotFoundError && err.shouldClearGuestCookie) {
+        clearGuestCartCookie(res, cookiePolicy);
+      }
+      throw err;
+    }
+  });
+
   return {
     getCsrf,
     getCart,
@@ -226,5 +371,9 @@ export function createCartController(options: CartControllerOptions = {}) {
     updateItem,
     deleteItem,
     mergeCart,
+    getGuestCart,
+    addGuestItem,
+    updateGuestItem,
+    deleteGuestItem,
   };
 }
