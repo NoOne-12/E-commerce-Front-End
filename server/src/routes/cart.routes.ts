@@ -80,5 +80,31 @@ export function createCartRouter(options: CreateCartRouterOptions = {}): Router 
     controller.mergeCart,
   );
 
+  router.get('/guest', limiters.read, controller.getGuestCart);
+
+  router.post(
+    '/guest/items',
+    limiters.guestMutation,
+    requireCartCsrf,
+    validateRequest({ body: addCartItemBodySchema }),
+    controller.addGuestItem,
+  );
+
+  router.patch(
+    '/guest/items/:itemId',
+    limiters.guestMutation,
+    requireCartCsrf,
+    validateRequest({ params: cartItemIdParamsSchema, body: updateCartItemBodySchema }),
+    controller.updateGuestItem,
+  );
+
+  router.delete(
+    '/guest/items/:itemId',
+    limiters.guestMutation,
+    requireCartCsrf,
+    validateRequest({ params: cartItemIdParamsSchema, query: deleteCartItemQuerySchema }),
+    controller.deleteGuestItem,
+  );
+
   return router;
 }
