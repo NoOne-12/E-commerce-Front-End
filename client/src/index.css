@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+@theme {
+  --color-brand-accent: #aa0505;
+  --color-surface-muted: #ededed;
+  --color-surface-subtle: #e1e1e1;
+}
+
+@layer base {
+  body {
+    background-color: #ffffff;
+    color: #111111;
+    font-family: Arial, Helvetica, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid #aa0505;
+    outline-offset: 2px;
+  }
+}
