@@ -1,0 +1,171 @@
+import { useState } from 'react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
+
+interface NavItem {
+  to: string;
+  label: string;
+  end?: boolean;
+}
+
+const PRIMARY_NAV_ITEMS: NavItem[] = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/shop', label: 'Shop' },
+  { to: '/cart', label: 'Cart' },
+  { to: '/orders', label: 'Orders' },
+  { to: '/account', label: 'Account' },
+  { to: '/admin', label: 'Admin' },
+];
+
+const AUTH_NAV_ITEMS: NavItem[] = [
+  { to: '/login', label: 'Log in' },
+  { to: '/register', label: 'Register' },
+];
+
+function navLinkClassName({ isActive }: { isActive: boolean }): string {
+  return [
+    'rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
+    isActive
+      ? 'bg-black text-white'
+      : 'text-neutral-800 hover:text-[var(--color-brand-accent)]',
+  ].join(' ');
+}
+
+/**
+ * Shared responsive application shell with header navigation, main outlet, and footer.
+ */
+export function Layout() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const closeMobileMenu = () => setMobileMenuOpen(false);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white text-neutral-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-black focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
+
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur-sm">
+        <div className="border-b border-neutral-100 bg-neutral-50">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-1.5 text-xs text-neutral-500 sm:px-6 lg:px-8">
+            <span>Free standard shipping on qualifying orders</span>
+            <span className="hidden sm:inline">Customer Support · ENG</span>
+          </div>
+        </div>
+
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+          <Link
+            to="/"
+            onClick={closeMobileMenu}
+            className="text-lg font-bold tracking-tight text-black hover:text-[var(--color-brand-accent)] transition-colors"
+          >
+            CARA<span className="text-[var(--color-brand-accent)]">.</span>
+          </Link>
+
+          <nav aria-label="Primary navigation" className="hidden md:flex md:items-center md:gap-1">
+            {PRIMARY_NAV_ITEMS.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClassName}>
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="hidden md:flex md:items-center md:gap-2">
+            <Link
+              to="/login"
+              className="rounded-full px-4 py-1.5 text-sm font-medium text-neutral-800 hover:text-[var(--color-brand-accent)] transition-colors"
+            >
+              Log in
+            </Link>
+            <Link
+              to="/register"
+              className="rounded-full bg-black px-4 py-1.5 text-sm font-medium text-white hover:bg-[var(--color-brand-accent)] transition-colors"
+            >
+              Register
+            </Link>
+          </div>
+
+          <button
+            type="button"
+            className="inline-flex items-center justify-center rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:border-black md:hidden"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+          >
+            {mobileMenuOpen ? 'Close' : 'Menu'}
+          </button>
+        </div>
+
+        {mobileMenuOpen && (
+          <nav
+            id="mobile-navigation"
+            aria-label="Mobile navigation"
+            className="border-t border-neutral-200 bg-white px-4 py-3 md:hidden"
+          >
+            <ul className="flex flex-col gap-1">
+              {[...PRIMARY_NAV_ITEMS, ...AUTH_NAV_ITEMS].map((item) => (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    onClick={closeMobileMenu}
+                    className={({ isActive }) =>
+                      [
+                        'block rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                        isActive
+                          ? 'bg-black text-white'
+                          : 'text-neutral-800 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-brand-accent)]',
+                      ].join(' ')
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+      </header>
+
+      <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <Outlet />
+      </main>
+
+      <footer className="border-t border-neutral-200 bg-[var(--color-surface-muted)]">
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div>
+            <p className="text-sm font-bold tracking-tight text-black">
+              CARA<span className="text-[var(--color-brand-accent)]">.</span> E-Commerce
+            </p>
+            <p className="mt-1 text-xs text-neutral-600">
+              Modern storefront &amp; order management platform.
+            </p>
+          </div>
+
+          <nav aria-label="Footer navigation" className="flex flex-wrap gap-4 text-sm text-neutral-700">
+            <Link to="/" className="hover:text-[var(--color-brand-accent)] transition-colors">
+              Home
+            </Link>
+            <Link to="/shop" className="hover:text-[var(--color-brand-accent)] transition-colors">
+              Shop
+            </Link>
+            <Link to="/cart" className="hover:text-[var(--color-brand-accent)] transition-colors">
+              Cart
+            </Link>
+            <Link to="/account" className="hover:text-[var(--color-brand-accent)] transition-colors">
+              Account
+            </Link>
+            <Link to="/login" className="hover:text-[var(--color-brand-accent)] transition-colors">
+              Log in
+            </Link>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default Layout;
