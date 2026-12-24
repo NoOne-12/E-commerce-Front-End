@@ -1,15 +1,36 @@
+import { Route, Routes } from 'react-router-dom';
+import { Layout } from './components/Layout.tsx';
+import { AccountPage } from './pages/AccountPage.tsx';
+import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
+import { AdminInventoryPage } from './pages/AdminInventoryPage.tsx';
+import { AdminOrdersPage } from './pages/AdminOrdersPage.tsx';
+import { AdminProductsPage } from './pages/AdminProductsPage.tsx';
+import { CartPage } from './pages/CartPage.tsx';
+import { HomePage } from './pages/HomePage.tsx';
+import { LoginPage } from './pages/LoginPage.tsx';
+import { NotFoundPage } from './pages/NotFoundPage.tsx';
+import { OrdersPage } from './pages/OrdersPage.tsx';
+import { RegisterPage } from './pages/RegisterPage.tsx';
+import { ShopPage } from './pages/ShopPage.tsx';
+
 export function App() {
   return (
-    <main className="min-h-screen bg-white text-black flex items-center justify-center p-6">
-      <section className="max-w-md w-full rounded-xl bg-neutral-100 p-8 text-center shadow-sm">
-        <h1 className="text-2xl font-bold tracking-tight">
-          E-Commerce Platform
-        </h1>
-        <p className="mt-2 text-sm text-neutral-600">
-          Phase 2 Foundation Shell — React + TypeScript + Vite + Tailwind CSS
-        </p>
-      </section>
-    </main>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/account" element={<AccountPage />} />
+        <Route path="/shop" element={<ShopPage />} />
+        <Route path="/cart" element={<CartPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/admin" element={<AdminDashboardPage />} />
+        <Route path="/admin/products" element={<AdminProductsPage />} />
+        <Route path="/admin/orders" element={<AdminOrdersPage />} />
+        <Route path="/admin/inventory" element={<AdminInventoryPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }
 
