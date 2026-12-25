@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth.ts';
 
 interface NavItem {
   to: string;
@@ -7,16 +8,15 @@ interface NavItem {
   end?: boolean;
 }
 
-const PRIMARY_NAV_ITEMS: NavItem[] = [
+const BASE_NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', end: true },
   { to: '/shop', label: 'Shop' },
   { to: '/cart', label: 'Cart' },
   { to: '/orders', label: 'Orders' },
   { to: '/account', label: 'Account' },
-  { to: '/admin', label: 'Admin' },
 ];
 
-const AUTH_NAV_ITEMS: NavItem[] = [
+const GUEST_AUTH_NAV_ITEMS: NavItem[] = [
   { to: '/login', label: 'Log in' },
   { to: '/register', label: 'Register' },
 ];
@@ -31,12 +31,29 @@ function navLinkClassName({ isActive }: { isActive: boolean }): string {
 }
 
 /**
- * Shared responsive application shell with header navigation, main outlet, and footer.
+ * Shared responsive application shell with auth-aware header navigation, main outlet, and footer.
  */
 export function Layout() {
+  const { status, user, logout, logoutError } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
+
+  const primaryNavItems: NavItem[] =
+    status === 'authenticated' && user?.role === 'ADMIN'
+      ? [...BASE_NAV_ITEMS, { to: '/admin', label: 'Admin' }]
+      : BASE_NAV_ITEMS;
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    closeMobileMenu();
+    try {
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-neutral-900">
@@ -65,7 +82,7 @@ export function Layout() {
           </Link>
 
           <nav aria-label="Primary navigation" className="hidden md:flex md:items-center md:gap-1">
-            {PRIMARY_NAV_ITEMS.map((item) => (
+            {primaryNavItems.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClassName}>
                 {item.label}
               </NavLink>
@@ -73,18 +90,47 @@ export function Layout() {
           </nav>
 
           <div className="hidden md:flex md:items-center md:gap-2">
-            <Link
-              to="/login"
-              className="rounded-full px-4 py-1.5 text-sm font-medium text-neutral-800 hover:text-[var(--color-brand-accent)] transition-colors"
-            >
-              Log in
-            </Link>
-            <Link
-              to="/register"
-              className="rounded-full bg-black px-4 py-1.5 text-sm font-medium text-white hover:bg-[var(--color-brand-accent)] transition-colors"
-            >
-              Register
-            </Link>
+            {status === 'loading' && (
+              <span className="px-3 py-1.5 text-xs font-medium text-neutral-500">
+                Checking session...
+              </span>
+            )}
+            {status === 'unauthenticated' && (
+              <>
+                <Link
+                  to="/login"
+                  className="rounded-full px-4 py-1.5 text-sm font-medium text-neutral-800 hover:text-[var(--color-brand-accent)] transition-colors"
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  className="rounded-full bg-black px-4 py-1.5 text-sm font-medium text-white hover:bg-[var(--color-brand-accent)] transition-colors"
+                >
+                  Register
+                </Link>
+              </>
+            )}
+            {status === 'authenticated' && user && (
+              <>
+                <Link
+                  to="/account"
+                  className="rounded-full px-3 py-1.5 text-sm font-medium text-neutral-800 hover:text-[var(--color-brand-accent)] transition-colors"
+                >
+                  {user.fullName}
+                </Link>
+                <button
+                  type="button"
+                  disabled={isLoggingOut}
+                  onClick={() => {
+                    void handleLogout();
+                  }}
+                  className="rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-sm font-medium text-neutral-900 hover:border-black disabled:cursor-not-allowed disabled:opacity-60 transition-colors"
+                >
+                  {isLoggingOut ? 'Signing out...' : 'Log out'}
+                </button>
+              </>
+            )}
           </div>
 
           <button
@@ -106,7 +152,10 @@ export function Layout() {
             className="border-t border-neutral-200 bg-white px-4 py-3 md:hidden"
           >
             <ul className="flex flex-col gap-1">
-              {[...PRIMARY_NAV_ITEMS, ...AUTH_NAV_ITEMS].map((item) => (
+              {(status === 'unauthenticated'
+                ? [...primaryNavItems, ...GUEST_AUTH_NAV_ITEMS]
+                : primaryNavItems
+              ).map((item) => (
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
@@ -125,12 +174,36 @@ export function Layout() {
                   </NavLink>
                 </li>
               ))}
+              {status === 'authenticated' && (
+                <li>
+                  <button
+                    type="button"
+                    disabled={isLoggingOut}
+                    onClick={() => {
+                      void handleLogout();
+                    }}
+                    className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-[var(--color-brand-accent)] hover:bg-[var(--color-surface-muted)] disabled:cursor-not-allowed disabled:opacity-60 transition-colors"
+                  >
+                    {isLoggingOut ? 'Signing out...' : 'Log out'}
+                  </button>
+                </li>
+              )}
             </ul>
           </nav>
         )}
       </header>
 
       <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        {logoutError && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mb-6 rounded-xl border border-[var(--color-brand-accent)] bg-[var(--color-surface-muted)] px-4 py-3 text-sm text-[var(--color-brand-accent)]"
+          >
+            <span className="font-semibold">Logout warning: </span>
+            {logoutError.message}
+          </div>
+        )}
         <Outlet />
       </main>
 
@@ -158,9 +231,11 @@ export function Layout() {
             <Link to="/account" className="hover:text-[var(--color-brand-accent)] transition-colors">
               Account
             </Link>
-            <Link to="/login" className="hover:text-[var(--color-brand-accent)] transition-colors">
-              Log in
-            </Link>
+            {status !== 'authenticated' && (
+              <Link to="/login" className="hover:text-[var(--color-brand-accent)] transition-colors">
+                Log in
+              </Link>
+            )}
           </nav>
         </div>
       </footer>
