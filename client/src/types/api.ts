@@ -7,6 +7,11 @@ export interface PaginationMeta {
 
 export interface ApiResponseMeta {
   pagination?: PaginationMeta;
+  page?: number;
+  limit?: number;
+  total?: number;
+  totalPages?: number;
+  view?: string;
   [key: string]: unknown;
 }
 
