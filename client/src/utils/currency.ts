@@ -2,6 +2,7 @@ const DEFAULT_LOCALE = 'en-US';
 const DEFAULT_FALLBACK = '—';
 const MIN_EXPONENT = 0;
 const MAX_EXPONENT = 4;
+export const MAX_MINOR_DIGITS = 18;
 
 export type MinorUnitInput = string | bigint | number;
 
@@ -138,4 +139,70 @@ export function formatMinorCurrency(
   } catch {
     return formatWithFallbackCurrency(isNegative, formattedWhole, fractionDigits, normalizedCurrency);
   }
+}
+
+/**
+ * Converts a non-negative major-unit decimal string (e.g. "19.99") into an exact
+ * integer minor-unit decimal string (e.g. "1999") using string/BigInt arithmetic.
+ * Rejects negative values, invalid syntax, excessive decimal places, and >18-digit totals.
+ */
+export function parseMajorToMinorUnits(
+  rawInput: string,
+  currencyExponent: number,
+): string | null {
+  if (!isValidCurrencyExponent(currencyExponent)) {
+    return null;
+  }
+
+  const trimmed = rawInput.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return null;
+  }
+
+  const [wholePart, fractionPart = ''] = trimmed.split('.');
+  if (fractionPart.length > currencyExponent) {
+    return null;
+  }
+
+  const paddedFraction = fractionPart.padEnd(currencyExponent, '0');
+  const combined = `${wholePart}${paddedFraction}`.replace(/^0+(?=\d)/, '');
+
+  if (combined.length > MAX_MINOR_DIGITS) {
+    return null;
+  }
+
+  return combined;
+}
+
+/**
+ * Converts a non-negative minor-unit value into a major-unit string suitable for
+ * pre-filling text inputs without floating-point conversion.
+ */
+export function formatMinorToMajorInput(
+  amountMinor: MinorUnitInput | null | undefined,
+  currencyExponent: number,
+): string {
+  const parsed = parseMinorUnitsToBigInt(amountMinor);
+  if (parsed === null || parsed < 0n || !isValidCurrencyExponent(currencyExponent)) {
+    return '';
+  }
+
+  if (currencyExponent === 0) {
+    return parsed.toString(10);
+  }
+
+  const divisor = 10n ** BigInt(currencyExponent);
+  const wholePart = parsed / divisor;
+  const remainderPart = parsed % divisor;
+
+  if (remainderPart === 0n) {
+    return wholePart.toString(10);
+  }
+
+  const fractionDigits = remainderPart
+    .toString(10)
+    .padStart(currencyExponent, '0')
+    .replace(/0+$/, '');
+
+  return `${wholePart.toString(10)}.${fractionDigits}`;
 }
