@@ -33,6 +33,13 @@ import {
   toListProductsParams,
 } from '../utils/catalogQuery.ts';
 
+function applySearchParamsIfChanged(
+  prev: URLSearchParams,
+  next: URLSearchParams,
+): URLSearchParams {
+  return next.toString() === prev.toString() ? prev : next;
+}
+
 function findCategoryBySlug(
   nodes: readonly PublicCategoryTreeNodeDto[],
   slug: string,
@@ -268,16 +275,22 @@ export function ShopPage() {
   const handleSelectCategory = (slug: string | null) => {
     const normalized = slug && slug.trim().length > 0 ? slug.trim() : null;
     setSearchParams((prev) =>
-      buildNextShopSearchParams(prev, { category: normalized }, { resetPage: true }),
+      applySearchParamsIfChanged(
+        prev,
+        buildNextShopSearchParams(prev, { category: normalized }, { resetPage: true }),
+      ),
     );
   };
 
   const handleIncludeSubcategoriesChange = (include: boolean) => {
     setSearchParams((prev) =>
-      buildNextShopSearchParams(
+      applySearchParamsIfChanged(
         prev,
-        { includeSubcategories: include },
-        { resetPage: true },
+        buildNextShopSearchParams(
+          prev,
+          { includeSubcategories: include },
+          { resetPage: true },
+        ),
       ),
     );
   };
@@ -285,42 +298,59 @@ export function ShopPage() {
   const handleBrandChange = (brand: string | null) => {
     const normalized = brand && brand.trim().length > 0 ? brand.trim() : null;
     setSearchParams((prev) =>
-      buildNextShopSearchParams(prev, { brand: normalized }, { resetPage: true }),
+      applySearchParamsIfChanged(
+        prev,
+        buildNextShopSearchParams(prev, { brand: normalized }, { resetPage: true }),
+      ),
     );
   };
 
   const handleInStockChange = (inStock: boolean) => {
     setSearchParams((prev) =>
-      buildNextShopSearchParams(prev, { inStock }, { resetPage: true }),
+      applySearchParamsIfChanged(
+        prev,
+        buildNextShopSearchParams(prev, { inStock }, { resetPage: true }),
+      ),
     );
   };
 
   const handlePriceRangeChange = (minMinor: string | null, maxMinor: string | null) => {
     setSearchParams((prev) =>
-      buildNextShopSearchParams(
+      applySearchParamsIfChanged(
         prev,
-        { minPrice: minMinor, maxPrice: maxMinor },
-        { resetPage: true },
+        buildNextShopSearchParams(
+          prev,
+          { minPrice: minMinor, maxPrice: maxMinor },
+          { resetPage: true },
+        ),
       ),
     );
   };
 
   const handleSortChange = (sort: ProductSortOption) => {
     setSearchParams((prev) =>
-      buildNextShopSearchParams(prev, { sort }, { resetPage: true }),
+      applySearchParamsIfChanged(
+        prev,
+        buildNextShopSearchParams(prev, { sort }, { resetPage: true }),
+      ),
     );
   };
 
   const handlePageChange = (page: number) => {
     setSearchParams((prev) =>
-      buildNextShopSearchParams(prev, { page }, { resetPage: false }),
+      applySearchParamsIfChanged(
+        prev,
+        buildNextShopSearchParams(prev, { page }, { resetPage: false }),
+      ),
     );
   };
 
   const handleClearAllFilters = () => {
     cancelSearchDebounce();
     setSearchInput('');
-    setSearchParams((prev) => clearCatalogSearchParams(prev));
+    setSearchParams((prev) =>
+      applySearchParamsIfChanged(prev, clearCatalogSearchParams(prev)),
+    );
   };
 
   const selectedCategory = useMemo(
