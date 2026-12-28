@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { PublicProductListItemDto } from '../../types/catalog.ts';
 import { formatMinorCurrency, parseMinorUnitsToBigInt } from '../../utils/currency.ts';
 
@@ -20,10 +21,12 @@ function shouldShowCompareAtPrice(
 }
 
 /**
- * Reusable non-navigating storefront product card for Stage 2.2 catalog listings.
+ * Reusable storefront product card for catalog listings with accessible links to the product detail page.
  */
 export function ProductCard({ product, className = '' }: ProductCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
+
+  const productUrl = `/products/${encodeURIComponent(product.slug)}`;
 
   const formattedPrice = formatMinorCurrency(
     product.basePriceMinor,
@@ -56,22 +59,28 @@ export function ProductCard({ product, className = '' }: ProductCardProps) {
         .join(' ')}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-[var(--color-surface-muted)]">
-        {hasValidImage && product.primaryImage ? (
-          <img
-            src={product.primaryImage.url}
-            alt={product.primaryImage.altText ?? product.name}
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-            className="h-full w-full object-contain p-4"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="flex h-full w-full items-center justify-center text-sm font-medium text-neutral-500"
-          >
-            No image available
-          </div>
-        )}
+        <Link
+          to={productUrl}
+          aria-label={`View ${product.name}`}
+          className="block h-full w-full"
+        >
+          {hasValidImage && product.primaryImage ? (
+            <img
+              src={product.primaryImage.url}
+              alt={product.primaryImage.altText ?? product.name}
+              loading="lazy"
+              onError={() => setImageFailed(true)}
+              className="h-full w-full object-contain p-4"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="flex h-full w-full items-center justify-center text-sm font-medium text-neutral-500"
+            >
+              No image available
+            </div>
+          )}
+        </Link>
 
         {product.isFeatured && (
           <span className="absolute top-3 left-3 rounded-full bg-black px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">
@@ -89,7 +98,12 @@ export function ProductCard({ product, className = '' }: ProductCardProps) {
         </div>
 
         <h3 className="mt-1.5 text-base font-bold tracking-tight text-black line-clamp-2">
-          {product.name}
+          <Link
+            to={productUrl}
+            className="transition-colors hover:text-[var(--color-brand-accent)]"
+          >
+            {product.name}
+          </Link>
         </h3>
 
         {product.subtitle && (
