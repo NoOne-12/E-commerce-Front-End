@@ -50,6 +50,54 @@ export function CategoryNavSkeleton() {
   );
 }
 
+export function ProductDetailSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="space-y-8"
+    >
+      <span className="sr-only">Loading product details...</span>
+      <div aria-hidden="true" className="h-4 w-64 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+
+      <div aria-hidden="true" className="grid gap-8 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-4">
+          <div className="aspect-square w-full animate-pulse rounded-2xl bg-[var(--color-surface-muted)]" />
+          <div className="grid grid-cols-4 gap-3">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div
+                key={index}
+                className="aspect-square w-full animate-pulse rounded-xl bg-[var(--color-surface-muted)]"
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          <div className="h-4 w-32 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+          <div className="h-8 w-3/4 animate-pulse rounded bg-[var(--color-surface-subtle)]" />
+          <div className="h-5 w-1/2 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+          <div className="h-7 w-28 animate-pulse rounded bg-[var(--color-surface-subtle)]" />
+          <div className="space-y-2 pt-2">
+            <div className="h-4 w-24 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+            <div className="flex flex-wrap gap-2">
+              <div className="h-11 w-24 animate-pulse rounded-xl bg-[var(--color-surface-muted)]" />
+              <div className="h-11 w-24 animate-pulse rounded-xl bg-[var(--color-surface-muted)]" />
+              <div className="h-11 w-24 animate-pulse rounded-xl bg-[var(--color-surface-muted)]" />
+            </div>
+          </div>
+          <div className="space-y-2 pt-4">
+            <div className="h-4 w-full animate-pulse rounded bg-[var(--color-surface-muted)]" />
+            <div className="h-4 w-5/6 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-[var(--color-surface-muted)]" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export interface CatalogEmptyStateProps {
   title: string;
   description: string;
