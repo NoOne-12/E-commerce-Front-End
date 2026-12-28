@@ -33,6 +33,9 @@ export interface ShopQueryState {
 }
 
 const VALID_SORT_SET = new Set<string>(PRODUCT_SORT_OPTIONS);
+const CATEGORY_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CATEGORY_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function normalizeSearchInput(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ');
@@ -62,6 +65,17 @@ function sanitizeBoundedString(raw: string | null, maxLength: number): string | 
     return null;
   }
   return trimmed;
+}
+
+function sanitizeCategoryParam(raw: string | null): string | null {
+  const bounded = sanitizeBoundedString(raw, MAX_FILTER_IDENTIFIER_LENGTH);
+  if (!bounded) {
+    return null;
+  }
+  if (CATEGORY_UUID_REGEX.test(bounded) || CATEGORY_SLUG_REGEX.test(bounded)) {
+    return bounded;
+  }
+  return null;
 }
 
 function sanitizeMinorPriceParam(raw: string | null): string | null {
@@ -107,7 +121,7 @@ function sanitizePageParam(raw: string | null): number {
  */
 export function parseShopQueryParams(searchParams: URLSearchParams): ShopQueryState {
   const q = sanitizeSearchQuery(searchParams.get('q'));
-  const category = sanitizeBoundedString(searchParams.get('category'), MAX_FILTER_IDENTIFIER_LENGTH);
+  const category = sanitizeCategoryParam(searchParams.get('category'));
   const includeSubcategories =
     category !== null ? searchParams.get('includeSubcategories') !== 'false' : true;
   const brand = sanitizeBoundedString(searchParams.get('brand'), MAX_FILTER_IDENTIFIER_LENGTH);
@@ -192,7 +206,8 @@ export function buildNextShopSearchParams(
   options: BuildNextSearchParamsOptions = { resetPage: true },
 ): URLSearchParams {
   const currentState = parseShopQueryParams(current);
-  const nextCategory = patch.category !== undefined ? patch.category : currentState.category;
+  const nextCategory =
+    patch.category !== undefined ? sanitizeCategoryParam(patch.category) : currentState.category;
 
   const merged: ShopQueryState = {
     ...currentState,
