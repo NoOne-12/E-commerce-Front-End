@@ -12,6 +12,7 @@ import { HomePage } from './pages/HomePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { OrdersPage } from './pages/OrdersPage.tsx';
+import { ProductDetailPage } from './pages/ProductDetailPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
 import { ShopPage } from './pages/ShopPage.tsx';
 
@@ -21,6 +22,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/shop" element={<ShopPage />} />
+        <Route path="/products/:slugOrId" element={<ProductDetailPage />} />
         <Route path="/cart" element={<CartPage />} />
 
         <Route element={<GuestOnlyRoute />}>
