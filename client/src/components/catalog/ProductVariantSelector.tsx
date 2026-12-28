@@ -8,6 +8,7 @@ export interface ProductVariantSelectorProps {
 }
 
 interface ReadableAttribute {
+  rawKey: string;
   key: string;
   value: string;
 }
@@ -45,6 +46,7 @@ function extractReadableAttributes(attributes: unknown): ReadableAttribute[] {
     const formatted = formatPrimitiveAttributeValue(rawValue);
     if (formatted !== null) {
       entries.push({
+        rawKey: key,
         key: formatAttributeLabel(key),
         value: formatted,
       });
@@ -117,6 +119,7 @@ export function ProductVariantSelector({
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
                   onClick={() => onSelectVariant(variant.id)}
                   onKeyDown={(event) => handleRadioKeyDown(event, index)}
                   className={[
@@ -162,7 +165,7 @@ export function ProductVariantSelector({
         </div>
 
         {selectedAttributes.map((attr) => (
-          <div key={attr.key} className="flex items-baseline justify-between gap-2 sm:block">
+          <div key={attr.rawKey} className="flex items-baseline justify-between gap-2 sm:block">
             <dt className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               {attr.key}
             </dt>
