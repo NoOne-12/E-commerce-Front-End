@@ -6,10 +6,70 @@ import {
 } from '../components/catalog/CatalogState.tsx';
 import { ProductImageGallery } from '../components/catalog/ProductImageGallery.tsx';
 import { ProductVariantSelector } from '../components/catalog/ProductVariantSelector.tsx';
+import { QuantitySelector } from '../components/catalog/QuantitySelector.tsx';
+import { useAuth } from '../hooks/useAuth.ts';
+import { useCart } from '../hooks/useCart.ts';
 import { ApiError } from '../services/apiClient.ts';
 import { getProductByIdentifier } from '../services/catalogApi.ts';
+import { MAX_CART_ITEM_QUANTITY } from '../types/cart.ts';
 import type { PublicProductDetailDto } from '../types/catalog.ts';
 import { formatMinorCurrency, parseMinorUnitsToBigInt } from '../utils/currency.ts';
+
+type AddToCartFeedback =
+  | {
+      type: 'success';
+      quantity: number;
+      variantTitle: string | null;
+    }
+  | {
+      type: 'error';
+      message: string;
+    };
+
+function formatAddToCartError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.isNetworkError || err.isTimeout) {
+      return 'Network error. Please check your connection and try again.';
+    }
+    if (err.status === 400) {
+      return 'Please select a valid quantity.';
+    }
+    if (err.status === 401) {
+      return 'Your session has expired. Please log in and try again.';
+    }
+    if (err.status === 403 && err.code === 'CSRF_INVALID') {
+      return 'Security token expired. Please try adding the item again.';
+    }
+    if (err.status === 403) {
+      return err.message || 'Shopping cart is available for customer accounts only.';
+    }
+    if (err.status === 409 && err.code === 'INSUFFICIENT_STOCK') {
+      return err.message || 'Not enough stock available for the requested quantity.';
+    }
+    if (err.status === 409 && err.code === 'CART_ITEM_QUANTITY_LIMIT_EXCEEDED') {
+      return `Maximum quantity (${MAX_CART_ITEM_QUANTITY}) reached for this item in your cart.`;
+    }
+    if (err.status === 409 && err.code === 'CURRENCY_MISMATCH') {
+      return err.message || 'This product currency does not match your active cart.';
+    }
+    if (err.status === 404 || (err.status === 409 && err.code === 'ITEM_UNAVAILABLE')) {
+      return 'This product option is currently unavailable.';
+    }
+    if (err.status === 429) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
+    if (err.status >= 500) {
+      return 'Unable to add item to cart right now. Please try again.';
+    }
+    return err.message || 'Unable to add item to cart.';
+  }
+
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+
+  return 'Unable to add item to cart.';
+}
 
 function shouldShowCompareAtPrice(
   priceMinor: string,
@@ -41,16 +101,33 @@ export function ProductDetailPage() {
   const { slugOrId } = useParams<{ slugOrId: string }>();
   const trimmedIdentifier = slugOrId?.trim() ?? '';
 
+  const { status: authStatus } = useAuth();
+  const { cart, isMutating, isCustomerOnlyRestricted, addItem } = useCart();
+
   const [product, setProduct] = useState<PublicProductDetailDto | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [isAdding, setIsAdding] = useState(false);
+  const [addFeedback, setAddFeedback] = useState<AddToCartFeedback | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isNotFound, setIsNotFound] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
 
   const requestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setQuantity(1);
+    setAddFeedback(null);
+
     if (!trimmedIdentifier) {
       setProduct(null);
       setSelectedVariantId(null);
@@ -161,6 +238,78 @@ export function ProductDetailPage() {
 
   const selectedVariant =
     product.variants.find((variant) => variant.id === selectedVariantId) ?? null;
+
+  const isAuthLoading = authStatus === 'loading';
+  const hasSelectedVariant = selectedVariant !== null;
+  const canPurchaseVariant = hasSelectedVariant && selectedVariant.inStock;
+  const isQuantityDisabled =
+    !canPurchaseVariant || isCustomerOnlyRestricted || isAuthLoading || isAdding;
+  const isAddDisabled = isQuantityDisabled || isMutating;
+
+  const existingCartQuantity = selectedVariant
+    ? (cart?.items.find((item) => item.variantId === selectedVariant.id)?.quantity ?? 0)
+    : 0;
+
+  let addButtonLabel = 'Add to Cart';
+  if (isAdding) {
+    addButtonLabel = 'Adding to Cart...';
+  } else if (isAuthLoading) {
+    addButtonLabel = 'Verifying Session...';
+  } else if (!hasSelectedVariant) {
+    addButtonLabel = 'Unavailable';
+  } else if (!selectedVariant.inStock) {
+    addButtonLabel = 'Out of Stock';
+  } else if (isCustomerOnlyRestricted) {
+    addButtonLabel = 'Customer Cart Only';
+  }
+
+  const handleSelectVariant = (variantId: string) => {
+    setSelectedVariantId(variantId);
+    setQuantity(1);
+    setAddFeedback(null);
+  };
+
+  const handleAddToCart = async () => {
+    if (!selectedVariant || !selectedVariant.inStock || isAddDisabled) {
+      return;
+    }
+
+    const normalizedQuantity = Math.min(
+      Math.max(Math.trunc(quantity) || 1, 1),
+      MAX_CART_ITEM_QUANTITY,
+    );
+    setQuantity(normalizedQuantity);
+    setIsAdding(true);
+    setAddFeedback(null);
+
+    try {
+      await addItem({
+        variantId: selectedVariant.id,
+        quantity: normalizedQuantity,
+      });
+      if (!isMountedRef.current) {
+        return;
+      }
+      setAddFeedback({
+        type: 'success',
+        quantity: normalizedQuantity,
+        variantTitle: selectedVariant.title,
+      });
+      setQuantity(1);
+    } catch (err: unknown) {
+      if (!isMountedRef.current || (err instanceof ApiError && err.isAborted)) {
+        return;
+      }
+      setAddFeedback({
+        type: 'error',
+        message: formatAddToCartError(err),
+      });
+    } finally {
+      if (isMountedRef.current) {
+        setIsAdding(false);
+      }
+    }
+  };
 
   const activePriceMinor = selectedVariant
     ? selectedVariant.priceMinor
@@ -300,8 +449,72 @@ export function ProductDetailPage() {
           <ProductVariantSelector
             variants={product.variants}
             selectedVariantId={selectedVariant?.id ?? null}
-            onSelectVariant={setSelectedVariantId}
+            onSelectVariant={handleSelectVariant}
           />
+
+          <section aria-label="Purchase options" className="space-y-4 border-t border-neutral-200 pt-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <QuantitySelector
+                id="product-quantity"
+                quantity={quantity}
+                onChange={setQuantity}
+                max={MAX_CART_ITEM_QUANTITY}
+                disabled={isQuantityDisabled}
+              />
+
+              <button
+                type="button"
+                disabled={isAddDisabled}
+                aria-busy={isAdding}
+                onClick={() => {
+                  void handleAddToCart();
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-black px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-brand-accent)] disabled:cursor-not-allowed disabled:bg-neutral-300 disabled:text-neutral-600 sm:flex-1"
+              >
+                {addButtonLabel}
+              </button>
+            </div>
+
+            {existingCartQuantity > 0 && !isCustomerOnlyRestricted && (
+              <p className="text-xs font-medium text-neutral-600">
+                Currently in cart: {existingCartQuantity}
+              </p>
+            )}
+
+            {isCustomerOnlyRestricted && (
+              <p className="rounded-xl bg-[var(--color-surface-muted)] px-4 py-3 text-sm text-neutral-700">
+                Shopping cart is available for customer accounts only.
+              </p>
+            )}
+
+            {addFeedback?.type === 'success' && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-[var(--color-surface-muted)] px-4 py-3 text-sm text-neutral-900"
+              >
+                <span>
+                  Added {addFeedback.quantity} &times; {product.name}
+                  {addFeedback.variantTitle ? ` (${addFeedback.variantTitle})` : ''} to your cart.
+                </span>
+                <Link
+                  to="/cart"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-black px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--color-brand-accent)]"
+                >
+                  View Cart
+                </Link>
+              </div>
+            )}
+
+            {addFeedback?.type === 'error' && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[var(--color-brand-accent)]/30 bg-[var(--color-surface-muted)] px-4 py-3 text-sm text-[var(--color-brand-accent)]"
+              >
+                {addFeedback.message}
+              </div>
+            )}
+          </section>
 
           {product.description && (
             <section aria-labelledby="product-description-heading" className="border-t border-neutral-200 pt-6">
