@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.ts';
+import { useCart } from '../hooks/useCart.ts';
 
 interface NavItem {
   to: string;
@@ -35,10 +36,17 @@ function navLinkClassName({ isActive }: { isActive: boolean }): string {
  */
 export function Layout() {
   const { status, user, logout, logoutError } = useAuth();
+  const { itemCount, isCustomerOnlyRestricted } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
+
+  const showCartBadge = !isCustomerOnlyRestricted && itemCount > 0;
+  const cartBadgeText = itemCount > 99 ? '99+' : String(itemCount);
+  const cartAriaLabel = showCartBadge
+    ? `Cart, ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`
+    : 'Cart';
 
   const primaryNavItems: NavItem[] =
     status === 'authenticated' && user?.role === 'ADMIN'
@@ -82,11 +90,34 @@ export function Layout() {
           </Link>
 
           <nav aria-label="Primary navigation" className="hidden md:flex md:items-center md:gap-1">
-            {primaryNavItems.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={navLinkClassName}>
-                {item.label}
-              </NavLink>
-            ))}
+            {primaryNavItems.map((item) => {
+              const isCartLink = item.to === '/cart';
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  aria-label={isCartLink ? cartAriaLabel : undefined}
+                  className={navLinkClassName}
+                >
+                  {isCartLink ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{item.label}</span>
+                      {showCartBadge && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-[var(--color-brand-accent)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+                        >
+                          {cartBadgeText}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    item.label
+                  )}
+                </NavLink>
+              );
+            })}
           </nav>
 
           <div className="hidden md:flex md:items-center md:gap-2">
@@ -133,16 +164,35 @@ export function Layout() {
             )}
           </div>
 
-          <button
-            type="button"
-            className="inline-flex items-center justify-center rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:border-black md:hidden"
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-navigation"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-          >
-            {mobileMenuOpen ? 'Close' : 'Menu'}
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <Link
+              to="/cart"
+              onClick={closeMobileMenu}
+              aria-label={cartAriaLabel}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:border-black transition-colors"
+            >
+              <span>Cart</span>
+              {showCartBadge && (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-[var(--color-brand-accent)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+                >
+                  {cartBadgeText}
+                </span>
+              )}
+            </Link>
+
+            <button
+              type="button"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:border-black"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+            >
+              {mobileMenuOpen ? 'Close' : 'Menu'}
+            </button>
+          </div>
         </div>
 
         {mobileMenuOpen && (
@@ -155,25 +205,43 @@ export function Layout() {
               {(status === 'unauthenticated'
                 ? [...primaryNavItems, ...GUEST_AUTH_NAV_ITEMS]
                 : primaryNavItems
-              ).map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    onClick={closeMobileMenu}
-                    className={({ isActive }) =>
-                      [
-                        'block rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                        isActive
-                          ? 'bg-black text-white'
-                          : 'text-neutral-800 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-brand-accent)]',
-                      ].join(' ')
-                    }
-                  >
-                    {item.label}
-                  </NavLink>
-                </li>
-              ))}
+              ).map((item) => {
+                const isCartLink = item.to === '/cart';
+                return (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      end={item.end}
+                      onClick={closeMobileMenu}
+                      aria-label={isCartLink ? cartAriaLabel : undefined}
+                      className={({ isActive }) =>
+                        [
+                          'block rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                          isActive
+                            ? 'bg-black text-white'
+                            : 'text-neutral-800 hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-brand-accent)]',
+                        ].join(' ')
+                      }
+                    >
+                      {isCartLink ? (
+                        <span className="flex items-center justify-between gap-2">
+                          <span>{item.label}</span>
+                          {showCartBadge && (
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-[var(--color-brand-accent)] px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+                            >
+                              {cartBadgeText}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        item.label
+                      )}
+                    </NavLink>
+                  </li>
+                );
+              })}
               {status === 'authenticated' && (
                 <li>
                   <button
