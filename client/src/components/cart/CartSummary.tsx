@@ -70,15 +70,22 @@ export function CartSummary({ cart }: CartSummaryProps) {
       )}
 
       <div className="mt-5 space-y-3">
-        <div className="rounded-xl bg-[var(--color-surface-muted)] px-4 py-3 text-center text-xs font-medium text-neutral-700">
-          {cart.checkoutEligible
-            ? 'Checkout will be available in an upcoming storefront stage.'
-            : 'Resolve unavailable items before proceeding to checkout.'}
-        </div>
+        {cart.checkoutEligible && cart.items.length > 0 ? (
+          <Link
+            to="/checkout"
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-black px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-brand-accent)]"
+          >
+            Proceed to Checkout
+          </Link>
+        ) : (
+          <div className="rounded-xl bg-[var(--color-surface-muted)] px-4 py-3 text-center text-xs font-medium text-neutral-700">
+            Resolve unavailable items before proceeding to checkout.
+          </div>
+        )}
 
         <Link
           to="/shop"
-          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-black px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-brand-accent)]"
+          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-neutral-300 bg-white px-5 py-2.5 text-sm font-semibold text-neutral-900 transition-colors hover:border-black"
         >
           Continue Shopping
         </Link>
