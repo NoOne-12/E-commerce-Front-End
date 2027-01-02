@@ -8,6 +8,7 @@ import { AdminInventoryPage } from './pages/AdminInventoryPage.tsx';
 import { AdminOrdersPage } from './pages/AdminOrdersPage.tsx';
 import { AdminProductsPage } from './pages/AdminProductsPage.tsx';
 import { CartPage } from './pages/CartPage.tsx';
+import { CheckoutPage } from './pages/CheckoutPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
@@ -33,6 +34,10 @@ export function App() {
         <Route element={<ProtectedRoute />}>
           <Route path="/account" element={<AccountPage />} />
           <Route path="/orders" element={<OrdersPage />} />
+        </Route>
+
+        <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>
+          <Route path="/checkout" element={<CheckoutPage />} />
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
